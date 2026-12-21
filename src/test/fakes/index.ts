@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type {
   Clock,
@@ -57,8 +57,11 @@ export class RecordingNotifier implements Notifier {
 export class FakeTailoringProvider implements TailoringProvider {
   readonly requests: TailoringRequest[] = [];
   result: TailoringResult = { ok: true, pdfPath: "/resumes/fake.pdf", gaps: [] };
+  /** When set, tailor() rejects with this instead of returning `result` (e.g. `claude` not installed). */
+  throws?: Error;
   async tailor(request: TailoringRequest): Promise<TailoringResult> {
     this.requests.push(request);
+    if (this.throws) throw this.throws;
     return this.result;
   }
 }
@@ -88,5 +91,11 @@ export class TempFileSystem implements FileSystem {
   }
   async remove(path: string): Promise<void> {
     await rm(this.resolve(path));
+  }
+  /** Test helper: writes a file and backdates (or forward-dates) its modification time. */
+  async writeFileAt(path: string, contents: string, modifiedAtIso: string): Promise<void> {
+    await this.writeText(path, contents);
+    const at = new Date(modifiedAtIso);
+    await utimes(this.resolve(path), at, at);
   }
 }
