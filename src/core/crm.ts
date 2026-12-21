@@ -7,10 +7,18 @@ import type { Db } from "./db/client";
 import { backupDatabase, type BackupResult } from "./backup";
 import { addCompanyFromUrl, discoverCompanies, type DiscoveryOptions } from "./discovery";
 import { applications, companies, feedVisits, jobs, savedViews, settings, statusChanges, type Company } from "./db/schema";
-import { type FeedFilters, feedFiltersToQuery, matchesFeedFilters } from "./feed-filters";
+import {
+  type FeedFilters,
+  type FeedQuery,
+  feedFiltersFromQuery,
+  feedFiltersFromSearchParams,
+  feedFiltersToQuery,
+  matchesFeedFilters,
+} from "./feed-filters";
 import { combineKeywords, fitScore, profileKeywords, type Keyword } from "./fit-score";
 import { importResumes, type ImportReport } from "./import-resumes";
 import { cleanTerms, DEFAULT_LOOSE_FILTER, type LooseFilterConfig, passesLooseFilter } from "./loose-filter";
+import { sanitizeDescription } from "./sanitize-html";
 import { buildTailoringPrompt, isResumeFileFor } from "./tailoring";
 import { createNotesAndContacts, type ContactEntry, type FollowUp, type NoteEntry } from "./notes-contacts";
 import type { Ports, TailoringRequest, TailoringResult } from "./ports";
@@ -72,6 +80,19 @@ export interface FeedJob {
   fitScore: number | null;
   /** First seen after the user's last Feed visit (or the Feed was never visited). */
   isNew: boolean;
+  /** Whole days since posting, by the Clock; null when the ATS gave no posted date. */
+  postedDaysAgo: number | null;
+}
+
+/** Everything the Feed page shows, from one openFeed() call. */
+export interface FeedPage {
+  /** The filters in effect: the selected SavedView's, else those read from the URL. */
+  filters: FeedFilters;
+  view: SavedView | null;
+  views: SavedView[];
+  jobs: FeedJob[];
+  /** How many of `jobs` are new since the previous visit. */
+  newCount: number;
 }
 
 export interface SavedView {
@@ -80,7 +101,8 @@ export interface SavedView {
   filters: FeedFilters;
 }
 
-export interface JobDetail extends Omit<FeedJob, "isNew"> {
+export interface JobDetail extends Omit<FeedJob, "isNew" | "postedDaysAgo"> {
+  /** Sanitized HTML: formatting and safe links only. */
   description: string;
   lastSeenAt: Date;
   state: "open" | "closed";
@@ -223,6 +245,8 @@ export interface ResumeLinkResult {
 }
 
 export const DEFAULT_INACTIVE_AFTER_FAILURES = 7;
+
+const DAY_MS = 86_400_000;
 
 const feedColumns = {
   id: jobs.id,
@@ -415,7 +439,11 @@ export function createCrm({
       .get()?.at;
     return rows
       .filter((job) => matchesFeedFilters(job, filters, now, extraUsLocations))
-      .map((job) => ({ ...job, isNew: !lastVisit || job.firstSeenAt > lastVisit }));
+      .map((job) => ({
+        ...job,
+        isNew: !lastVisit || job.firstSeenAt > lastVisit,
+        postedDaysAgo: job.postedAt ? Math.max(0, Math.floor((now.getTime() - job.postedAt.getTime()) / DAY_MS)) : null,
+      }));
   }
 
   const crmLayer = createNotesAndContacts({ db, ports, userId });
@@ -442,6 +470,40 @@ export function createCrm({
     filters: JSON.parse(row.filters) as FeedFilters,
   });
   const viewColumns = { id: savedViews.id, name: savedViews.name, filters: savedViews.filters };
+
+  function listViews(): SavedView[] {
+    return db
+      .select(viewColumns)
+      .from(savedViews)
+      .where(eq(savedViews.userId, userId))
+      .orderBy(asc(savedViews.name))
+      .all()
+      .map(toSavedView);
+  }
+
+  function getView(id: number): SavedView | null {
+    const row = db
+      .select(viewColumns)
+      .from(savedViews)
+      .where(and(eq(savedViews.userId, userId), eq(savedViews.id, id)))
+      .get();
+    return row ? toSavedView(row) : null;
+  }
+
+  function recordFeedVisit(): void {
+    const now = ports.clock.now();
+    db.insert(feedVisits)
+      .values({ userId, lastVisitAt: now })
+      .onConflictDoUpdate({ target: feedVisits.userId, set: { lastVisitAt: now } })
+      .run();
+  }
+
+  async function refreshFitScores(): Promise<{ rescored: boolean }> {
+    const { fingerprint } = await fitInputs();
+    if (fingerprint === readSetting<string | null>(FIT_SCORED_WITH, null)) return { rescored: false };
+    await rescoreAll();
+    return { rescored: true };
+  }
 
   function requireApplication(id: number): ApplicationSummary {
     const application = findApplication(id);
@@ -644,12 +706,7 @@ export function createCrm({
     },
 
     /** Recomputes fit scores if the profile file (or settings) changed since they were last computed. */
-    async refreshFitScores(): Promise<{ rescored: boolean }> {
-      const { fingerprint } = await fitInputs();
-      if (fingerprint === readSetting<string | null>(FIT_SCORED_WITH, null)) return { rescored: false };
-      await rescoreAll();
-      return { rescored: true };
-    },
+    refreshFitScores,
 
     /**
      * "+ Add job": stores a posting from a system the feed doesn't cover (Workday,
@@ -706,7 +763,10 @@ export function createCrm({
       return importResumes({ db, ports, userId }, dir);
     },
 
-    /** One Job with its full saved description, or null if it isn't this user's. */
+    /**
+     * One Job with its full saved description, or null if it isn't this user's.
+     * The description is third-party HTML, returned sanitized and safe to render.
+     */
     async getJob(id: number): Promise<JobDetail | null> {
       const row = db
         .select({
@@ -719,7 +779,7 @@ export function createCrm({
         .innerJoin(companies, eq(jobs.companyId, companies.id))
         .where(and(eq(jobs.userId, userId), eq(jobs.id, id)))
         .get();
-      return row ?? null;
+      return row ? { ...row, description: sanitizeDescription(row.description) } : null;
     },
 
     /**
@@ -898,11 +958,23 @@ export function createCrm({
 
     /** Records a Feed visit now; Jobs first seen up to now stop being marked new. */
     async recordFeedVisit(): Promise<void> {
-      const now = ports.clock.now();
-      db.insert(feedVisits)
-        .values({ userId, lastVisitAt: now })
-        .onConflictDoUpdate({ target: feedVisits.userId, set: { lastVisitAt: now } })
-        .run();
+      recordFeedVisit();
+    },
+
+    /**
+     * Opening the Feed page: picks the filters (the `view` SavedView's, else those
+     * in the URL query), rescores if the profile changed, lists matching Jobs with
+     * "new" judged against the previous visit, then records this visit.
+     */
+    async openFeed(query: FeedQuery | URLSearchParams = {}): Promise<FeedPage> {
+      const viewId = Number(query instanceof URLSearchParams ? query.get("view") : first(query.view));
+      const view = Number.isInteger(viewId) && viewId > 0 ? getView(viewId) : null;
+      const filters =
+        view?.filters ?? (query instanceof URLSearchParams ? feedFiltersFromSearchParams(query) : feedFiltersFromQuery(query));
+      await refreshFitScores();
+      const jobs = feedJobs(filters);
+      recordFeedVisit();
+      return { filters, view, views: listViews(), jobs, newCount: jobs.filter((j) => j.isNew).length };
     },
 
     /** Saves `filters` as a named SavedView; saving under an existing name replaces its filters. */
@@ -919,22 +991,11 @@ export function createCrm({
 
     /** This user's SavedViews, by name. */
     async listViews(): Promise<SavedView[]> {
-      return db
-        .select(viewColumns)
-        .from(savedViews)
-        .where(eq(savedViews.userId, userId))
-        .orderBy(asc(savedViews.name))
-        .all()
-        .map(toSavedView);
+      return listViews();
     },
 
     async getView(id: number): Promise<SavedView | null> {
-      const row = db
-        .select(viewColumns)
-        .from(savedViews)
-        .where(and(eq(savedViews.userId, userId), eq(savedViews.id, id)))
-        .get();
-      return row ? toSavedView(row) : null;
+      return getView(id);
     },
 
     async deleteView(id: number): Promise<void> {
@@ -944,6 +1005,8 @@ export function createCrm({
 }
 
 export type Crm = ReturnType<typeof createCrm>;
+
+const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 
 /** Manual Companies are keyed by a normalised name so "Bigcorp" and "bigcorp " share one. */
 export function manualSlug(name: string): string {

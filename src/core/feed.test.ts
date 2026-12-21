@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { feedFiltersToQuery } from "@/core/feed-filters";
 import { createTestCrm } from "@/test/harness";
 
 const ACME_BOARD = "https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true";
@@ -168,20 +169,79 @@ describe("SavedViews", () => {
   });
 });
 
-describe("new since last visit", () => {
-  it("marks jobs first seen after the last Feed visit as new, and clears them once visited", async () => {
+describe("opening the Feed", () => {
+  it("reads filters from the URL: comma-separated keywords, repeated locations, a day count", async () => {
+    const { crm } = await crmWithJobs([
+      { title: "Backend Engineer", location: "Orlando, FL" },
+      { title: "Senior Backend Engineer", location: "Orlando, FL" },
+      { title: "Platform Engineer", location: "Remote - US" },
+      { title: "Frontend Engineer", location: "Orlando, FL" },
+    ]);
+
+    const feed = await crm.openFeed({ q: "backend, platform", not: "senior,staff ", loc: ["orlando", "remote-us"], days: "30" });
+
+    expect(feed.filters).toEqual({
+      include: ["backend", "platform"],
+      exclude: ["senior", "staff"],
+      locations: ["orlando", "remote-us"],
+      postedWithinDays: 30,
+    });
+    expect(feed.jobs.map(label).sort()).toEqual(["Backend Engineer @ Orlando, FL", "Platform Engineer @ Remote - US"]);
+  });
+
+  it("ignores empty fields, unknown locations and non-positive day counts", async () => {
+    const { crm } = createTestCrm();
+    expect((await crm.openFeed({ q: " ", not: "", loc: "mars", days: "abc" })).filters).toEqual({});
+    expect((await crm.openFeed(new URLSearchParams("days=0"))).filters).toEqual({});
+  });
+
+  it("round-trips filters through the query string links use", async () => {
+    const { crm } = createTestCrm();
+    const filters = { include: ["backend"], exclude: ["senior"], locations: ["florida" as const], postedWithinDays: 3 };
+
+    expect(feedFiltersToQuery(filters)).toBe("q=backend&not=senior&loc=florida&days=3");
+    expect((await crm.openFeed(new URLSearchParams(feedFiltersToQuery(filters)))).filters).toEqual(filters);
+  });
+
+  it("uses a selected SavedView's filters and lists every view", async () => {
+    const { crm } = await crmWithJobs([
+      { title: "Backend Engineer", location: "Orlando, FL" },
+      { title: "Backend Engineer", location: "Austin, TX" },
+    ]);
+    const orlando = await crm.saveView("Orlando", { locations: ["orlando"] });
+    await crm.saveView("Any", {});
+
+    const feed = await crm.openFeed({ view: String(orlando.id), q: "ignored" });
+
+    expect(feed.view?.name).toBe("Orlando");
+    expect(feed.filters).toEqual({ locations: ["orlando"] });
+    expect(feed.views.map((v) => v.name)).toEqual(["Any", "Orlando"]);
+    expect(feed.jobs.map(label)).toEqual(["Backend Engineer @ Orlando, FL"]);
+  });
+
+  it("rescores first when the profile file changed", async () => {
+    const t = await crmWithJobs([{ title: "iOS Engineer", location: "Austin, TX" }]);
+    const before = (await t.crm.openFeed()).jobs[0]!.fitScore!;
+
+    await t.fs.writeText("master-profile.md", "# Profile\n\n## Skills\n- Mobile: Swift, SwiftUI, iOS\n");
+
+    expect((await t.crm.openFeed()).jobs[0]!.fitScore!).toBeGreaterThan(before);
+  });
+
+  it("marks jobs first seen after the previous visit as new, then counts the visit", async () => {
     const { crm, http, clock } = createTestCrm();
     await crm.seedCompanies([{ name: "Acme", platform: "greenhouse", slug: "acme" }]);
-    const newJobs = async () => (await crm.listFeed()).filter((j) => j.isNew).map((j) => j.title).sort();
+    const newJobs = (feed: { jobs: Array<{ title: string; isNew: boolean }> }) =>
+      feed.jobs.filter((j) => j.isNew).map((j) => j.title).sort();
 
     clock.set("2026-12-20T08:00:00Z");
     http.respond(ACME_BOARD, { status: 200, body: greenhouseBoard([{ title: "Backend Engineer", location: "Austin, TX" }]) });
     await crm.sync();
-    expect(await newJobs()).toEqual(["Backend Engineer"]);
-
     clock.set("2026-12-20T09:00:00Z");
-    await crm.recordFeedVisit();
-    expect(await newJobs()).toEqual([]);
+    const first = await crm.openFeed();
+    expect(newJobs(first)).toEqual(["Backend Engineer"]);
+    expect(first.newCount).toBe(1);
+    expect(newJobs(await crm.openFeed())).toEqual([]);
 
     clock.set("2026-12-21T08:00:00Z");
     http.respond(ACME_BOARD, {
@@ -192,10 +252,15 @@ describe("new since last visit", () => {
       ]),
     });
     await crm.sync();
-    expect(await newJobs()).toEqual(["Frontend Engineer"]);
-
     clock.set("2026-12-21T09:00:00Z");
-    await crm.recordFeedVisit();
-    expect(await newJobs()).toEqual([]);
+    expect(newJobs(await crm.openFeed())).toEqual(["Frontend Engineer"]);
+    expect(newJobs(await crm.openFeed())).toEqual([]);
+  });
+
+  it("says how many days ago each job was posted, by the Clock", async () => {
+    const { crm, clock } = await crmWithJobs([{ title: "Backend Engineer", location: "Austin, TX", posted: "2026-12-18T09:00:00Z" }]);
+    clock.set("2026-12-21T12:00:00Z");
+
+    expect((await crm.openFeed()).jobs[0]!.postedDaysAgo).toBe(3);
   });
 });

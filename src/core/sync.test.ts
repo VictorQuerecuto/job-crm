@@ -64,7 +64,8 @@ describe("stored Job", () => {
       postedAt: new Date("2026-11-06T12:11:16-05:00"),
       state: "open",
     });
-    expect(job!.description.startsWith('<div class="content-intro"><p>Figma is growing our team')).toBe(true);
+    // Shown sanitized: the saved third-party HTML keeps its formatting but loses attributes.
+    expect(job!.description.startsWith("<div><p>Figma is growing our team")).toBe(true);
   });
 });
 

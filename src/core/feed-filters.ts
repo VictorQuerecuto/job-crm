@@ -96,6 +96,16 @@ export function feedFiltersFromQuery(query: FeedQuery): FeedFilters {
   return filters;
 }
 
+/** The same, from URLSearchParams (a link, a form's hidden query string). */
+export function feedFiltersFromSearchParams(params: URLSearchParams): FeedFilters {
+  const query: FeedQuery = {};
+  for (const key of new Set(params.keys())) {
+    const values = params.getAll(key);
+    query[key] = values.length === 1 ? values[0] : values;
+  }
+  return feedFiltersFromQuery(query);
+}
+
 export function feedFiltersToQuery(filters: FeedFilters): string {
   const params = new URLSearchParams();
   if (filters.include?.length) params.set("q", filters.include.join(","));

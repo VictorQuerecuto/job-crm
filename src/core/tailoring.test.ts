@@ -38,7 +38,8 @@ describe("tailoring", () => {
     expect(done.history.map((h) => h.to)).toEqual(["Saved", "Tailoring", "Saved"]);
     const job = await crm.getJob(jobId);
     expect(tailoring.requests).toEqual([
-      { company: "Figma", title: ROLE, url: job!.url, description: job!.description },
+      // The provider gets the description exactly as stored at sync time (not the sanitized display copy).
+      { company: "Figma", title: ROLE, url: job!.url, description: expect.stringMatching(/^<div class="content-intro"><p>Figma is growing our team/) },
     ]);
   });
 
