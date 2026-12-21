@@ -1,4 +1,5 @@
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { APPLICATION_STATUSES } from "../status";
 
 /**
  * Kept Postgres-compatible: plain text/integer columns, timestamps as
@@ -58,3 +59,41 @@ export const jobs = sqliteTable(
 export type Company = typeof companies.$inferSelect;
 export type Job = typeof jobs.$inferSelect;
 
+
+/** A Job the user has chosen to pursue. At most one per Job. */
+export const applications = sqliteTable(
+  "applications",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: text("user_id").notNull(),
+    jobId: integer("job_id")
+      .notNull()
+      .references(() => jobs.id),
+    status: text("status", { enum: APPLICATION_STATUSES }).notNull(),
+    resumePdfPath: text("resume_pdf_path"),
+    appliedAt: timestamp("applied_at"),
+    followUpOn: timestamp("follow_up_on"),
+    createdAt: timestamp("created_at").notNull(),
+    updatedAt: timestamp("updated_at").notNull(),
+  },
+  (t) => [uniqueIndex("applications_job_id").on(t.jobId), index("applications_user_status").on(t.userId, t.status)],
+);
+
+/** Append-only log of status transitions. `from` is null for the row written when the Application is created. */
+export const statusChanges = sqliteTable(
+  "status_changes",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: text("user_id").notNull(),
+    applicationId: integer("application_id")
+      .notNull()
+      .references(() => applications.id),
+    from: text("from_status", { enum: APPLICATION_STATUSES }),
+    to: text("to_status", { enum: APPLICATION_STATUSES }).notNull(),
+    at: timestamp("at").notNull(),
+  },
+  (t) => [index("status_changes_application").on(t.applicationId)],
+);
+
+export type Application = typeof applications.$inferSelect;
+export type StatusChange = typeof statusChanges.$inferSelect;
