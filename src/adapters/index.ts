@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type {
   Clock,
@@ -65,6 +65,13 @@ export class NodeFileSystem implements FileSystem {
   }
   async modifiedAt(path: string) {
     return (await stat(path)).mtime;
+  }
+  async copy(from: string, to: string) {
+    await mkdir(dirname(to), { recursive: true });
+    await copyFile(from, to);
+  }
+  remove(path: string) {
+    return rm(path);
   }
 }
 

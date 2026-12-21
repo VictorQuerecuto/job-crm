@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { mkdir, readdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type {
   Clock,
@@ -84,6 +84,13 @@ export class TempFileSystem implements FileSystem {
   }
   async modifiedAt(path: string): Promise<Date> {
     return (await stat(this.resolve(path))).mtime;
+  }
+  async copy(from: string, to: string): Promise<void> {
+    await mkdir(dirname(this.resolve(to)), { recursive: true });
+    await copyFile(this.resolve(from), this.resolve(to));
+  }
+  async remove(path: string): Promise<void> {
+    await rm(this.resolve(path));
   }
   /** Test helper: writes a file and backdates (or forward-dates) its modification time. */
   async writeFileAt(path: string, contents: string, modifiedAtIso: string): Promise<void> {
