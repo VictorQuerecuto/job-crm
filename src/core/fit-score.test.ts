@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+import { createTestCrm } from "@/test/harness";
+
+const ACME_BOARD = "https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true";
+
+/** A trimmed master profile in the shape of the tailor-resume skill's master-profile.md. */
+const PROFILE = `# Master profile
+
+## Acme Corp — Orlando, FL · 2022 – 2026
+Title: **Full Stack Developer**
+- Built Java microservices with Spring Boot and REST APIs.
+- Managed Jenkins CI/CD pipelines; root cause with Splunk.
+
+## Skills claimed
+- Languages: Java, SQL, Python
+- Frameworks: Spring, Spring Boot, Node.js
+- Cloud/DevOps: AWS (Lambda, S3), Jenkins CI/CD, Git
+
+## Not claimed — never add unless confirmed
+Kafka, Kubernetes, React, Golang
+`;
+
+interface Posting {
+  title: string;
+  description: string;
+}
+
+/** A Greenhouse board response in the recorded shape (see fixtures/greenhouse/figma.json). */
+function greenhouseBoard(postings: Posting[]) {
+  return JSON.stringify({
+    jobs: postings.map((p, i) => ({
+      id: 2000 + i,
+      title: p.title,
+      absolute_url: `https://boards.greenhouse.io/acme/jobs/${2000 + i}`,
+      location: { name: "Remote - US" },
+      content: p.description.replace(/</g, "&lt;").replace(/>/g, "&gt;"),
+      first_published: `2026-12-0${i + 1}T09:00:00-05:00`,
+      updated_at: "2026-12-01T09:00:00-05:00",
+    })),
+    meta: { total: postings.length },
+  });
+}
+
+const MATCHING: Posting = {
+  title: "Backend Engineer, Java",
+  description:
+    "<p>You will build Java and Spring Boot microservices on AWS Lambda and S3, write SQL, and ship through Jenkins CI/CD with Git.</p>",
+};
+
+const UNRELATED: Posting = {
+  title: "iOS Engineer",
+  description: "<p>Build our consumer iPhone app in Swift and SwiftUI. Experience with Kafka, Kubernetes and React a plus.</p>",
+};
+
+async function syncedCrm(postings: Posting[], profile = PROFILE) {
+  const harness = createTestCrm();
+  await harness.fs.writeText("master-profile.md", profile);
+  await harness.crm.seedCompanies([{ name: "Acme", platform: "greenhouse", slug: "acme" }]);
+  harness.http.respond(ACME_BOARD, { status: 200, body: greenhouseBoard(postings) });
+  await harness.crm.sync();
+  return harness;
+}
+
+function scoresByTitle(feed: Array<{ title: string; fitScore: number | null }>) {
+  return Object.fromEntries(feed.map((j) => [j.title, j.fitScore]));
+}
+
+describe("fit score", () => {
+  it("scores a posting rich in profile keywords above an unrelated one, within 0–100", async () => {
+    const { crm } = await syncedCrm([MATCHING, UNRELATED]);
+
+    const scores = scoresByTitle(await crm.listFeed());
+
+    const matching = scores[MATCHING.title]!;
+    const unrelated = scores[UNRELATED.title]!;
+    expect(matching).toBeGreaterThan(unrelated);
+    for (const s of [matching, unrelated]) {
+      expect(Number.isInteger(s)).toBe(true);
+      expect(s).toBeGreaterThanOrEqual(0);
+      expect(s).toBeLessThanOrEqual(100);
+    }
+  });
+});

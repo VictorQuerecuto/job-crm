@@ -2,6 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { atsClients } from "./ats";
 import type { Db } from "./db/client";
 import { companies, jobs, type Company } from "./db/schema";
+import { combineKeywords, fitScore, profileKeywords } from "./fit-score";
 import { passesLooseFilter } from "./loose-filter";
 import type { Ports } from "./ports";
 
@@ -25,6 +26,8 @@ export interface FeedJob {
   url: string;
   postedAt: Date | null;
   firstSeenAt: Date;
+  /** 0–100 overlap with the master profile and keyword list; null until first scored. */
+  fitScore: number | null;
 }
 
 export interface JobDetail extends FeedJob {
@@ -53,6 +56,8 @@ export interface CrmDeps {
   userId?: string;
   /** Max boards fetched at once. */
   concurrency?: number;
+  /** Master profile used when Settings doesn't name one. */
+  defaultProfilePath: string;
 }
 
 const feedColumns = {
@@ -65,6 +70,7 @@ const feedColumns = {
   url: jobs.url,
   postedAt: jobs.postedAt,
   firstSeenAt: jobs.firstSeenAt,
+  fitScore: jobs.fitScore,
 };
 
 const SEEDABLE_ATS = ["greenhouse", "lever", "ashby"] as const;
@@ -73,7 +79,32 @@ const SEEDABLE_ATS = ["greenhouse", "lever", "ashby"] as const;
  * The CRM core. All behaviour lives here; the Next.js UI and the scripts are
  * thin callers. Outside systems are reached only through the injected ports.
  */
-export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4 }: CrmDeps) {
+export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4, defaultProfilePath }: CrmDeps) {
+  /** The master profile text, or null when the file can't be read. */
+  async function readProfile(): Promise<string | null> {
+    try {
+      return await ports.fs.readText(defaultProfilePath);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Recomputes the fit score of every one of this user's Jobs. */
+  async function rescoreAll(): Promise<void> {
+    const profile = await readProfile();
+    const keywords = combineKeywords(profile ? profileKeywords(profile) : [], []);
+    const rows = db
+      .select({ id: jobs.id, title: jobs.title, description: jobs.description })
+      .from(jobs)
+      .where(eq(jobs.userId, userId))
+      .all();
+    db.transaction((tx) => {
+      for (const row of rows) {
+        tx.update(jobs).set({ fitScore: fitScore(keywords, row) }).where(eq(jobs.id, row.id)).run();
+      }
+    });
+  }
+
   async function syncCompany(company: Company): Promise<BoardSyncResult> {
     const result = { company: company.name, ats: company.ats, slug: company.slug };
     const client = atsClients[company.ats]!;
@@ -131,6 +162,7 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
         .all()
         .filter((c) => atsClients[c.ats]);
       const boards = await mapWithConcurrency(targets, concurrency, syncCompany);
+      await rescoreAll();
       return { boards };
     },
 

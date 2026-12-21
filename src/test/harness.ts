@@ -31,7 +31,7 @@ export function createTestCrm() {
     tailoring: new FakeTailoringProvider(),
     fs: new TempFileSystem(dir),
   };
-  const crm = createCrm({ db: database.db, ports });
+  const crm = createCrm({ db: database.db, ports, defaultProfilePath: "master-profile.md" });
   cleanups.push(() => {
     database.close();
     rmSync(dir, { recursive: true, force: true });
