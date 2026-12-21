@@ -48,6 +48,9 @@ export interface FileSystem {
   list(dir: string): Promise<string[]>;
   /** The file's last modification time. */
   modifiedAt(path: string): Promise<Date>;
+  /** Byte-for-byte copy, creating the destination's folder if needed. */
+  copy(from: string, to: string): Promise<void>;
+  remove(path: string): Promise<void>;
   /** Opens a URL in the default browser. */
   openUrl(url: string): Promise<void>;
   /** Shows a file selected in Finder. */
