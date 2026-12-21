@@ -292,3 +292,129 @@ a {
   color: #a33a2a;
   margin: 0;
 }
+
+/* Applications: board and detail */
+
+.page--wide {
+  max-width: none;
+  padding-left: var(--space-6);
+  padding-right: var(--space-6);
+}
+
+.board {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(260px, 1fr);
+  gap: var(--space-4);
+  overflow-x: auto;
+  padding-bottom: var(--space-4);
+}
+
+.board__column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.board__column-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0 var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.board__column-title {
+  font-family: var(--font-serif);
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 18px;
+}
+
+.board__empty {
+  background: var(--surface-muted);
+  border-radius: var(--radius-card);
+  color: var(--text-muted);
+  font-size: 13px;
+  padding: var(--space-4);
+  text-align: center;
+}
+
+.application-card__title {
+  font-size: 18px;
+  margin: var(--space-1) 0 var(--space-2);
+}
+
+.application-card__title a {
+  text-decoration: none;
+}
+
+.application-card__title a:hover {
+  text-decoration: underline;
+}
+
+.application-card__actions {
+  margin-top: var(--space-3);
+}
+
+.application-header__meta {
+  margin-top: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.status-form {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.status-form select {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  font: 400 14px var(--font-sans);
+  color: var(--text);
+  padding: 7px 12px;
+  min-width: 0;
+}
+
+.section-title {
+  font-size: 22px;
+  margin-bottom: var(--space-4);
+}
+
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.timeline__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--border);
+}
+
+.timeline__row:first-child {
+  border-top: 0;
+}
+
+.timeline__check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--success-soft);
+  color: var(--success);
+  flex-shrink: 0;
+}
+
+.timeline__label {
+  flex: 1;
+  font-weight: 500;
+}
