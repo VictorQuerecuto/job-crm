@@ -1,8 +1,8 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_RESUMES_DIR, realPorts } from "@/adapters";
+import { DEFAULT_RESUMES_DIR, realPorts, SqliteSnapshot } from "@/adapters";
 import { createCrm, type Crm } from "@/core/crm";
-import { openDatabase } from "@/core/db/client";
+import { openDatabase } from "./database";
 
 /** Composition root shared by the Next.js app and the scripts. */
 export function databasePath(): string {
@@ -17,10 +17,10 @@ export const DEFAULT_PROFILE_PATH = join(homedir(), ".claude", "skills", "tailor
 /** One CRM per process, wired to the real adapters and the local SQLite file. */
 export function getCrm(): Crm {
   if (!globalForCrm.__jobCrm) {
-    const { db } = openDatabase(databasePath());
+    const { db, sqlite } = openDatabase(databasePath());
     globalForCrm.__jobCrm = createCrm({
       db,
-      ports: realPorts(),
+      ports: realPorts({ database: new SqliteSnapshot(sqlite) }),
       profilePath: DEFAULT_PROFILE_PATH,
       resumesDir: DEFAULT_RESUMES_DIR,
     });

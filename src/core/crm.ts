@@ -4,6 +4,7 @@ import { and, asc, desc, eq, notInArray, sql } from "drizzle-orm";
 import { atsClients } from "./ats";
 import { mapWithConcurrency } from "./concurrency";
 import type { Db } from "./db/client";
+import { backupDatabase, type BackupResult } from "./backup";
 import { addCompanyFromUrl, discoverCompanies, type DiscoveryOptions } from "./discovery";
 import { applications, companies, feedVisits, jobs, savedViews, settings, statusChanges, type Company } from "./db/schema";
 import { type FeedFilters, feedFiltersToQuery, matchesFeedFilters } from "./feed-filters";
@@ -533,6 +534,12 @@ export function createCrm({
   const ctx = { db, ports, userId };
 
   return {
+    /**
+     * Nightly backup: snapshots the database into `backupDir` (consistent while the
+     * app writes) and keeps the 14 most recent copies.
+     */
+    backup: (backupDir: string): Promise<BackupResult> => backupDatabase(ctx, backupDir),
+
     /** Monthly Common Crawl scan for new ATS boards; see discovery.ts. */
     discoverCompanies: (opts?: DiscoveryOptions) => discoverCompanies(ctx, opts),
 

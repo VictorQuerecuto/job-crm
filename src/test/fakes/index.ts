@@ -3,6 +3,7 @@ import { copyFile, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from 
 import { dirname, join } from "node:path";
 import type {
   Clock,
+  DatabaseSnapshot,
   FileSystem,
   HttpClient,
   HttpResponse,
@@ -124,5 +125,16 @@ export class TempFileSystem implements FileSystem {
     await this.writeText(path, contents);
     const at = new Date(modifiedAtIso);
     await utimes(this.resolve(path), at, at);
+  }
+}
+
+/** Real snapshots of the test database, with paths confined to the temp directory root (like TempFileSystem). */
+export class TempDatabaseSnapshot implements DatabaseSnapshot {
+  constructor(
+    private inner: DatabaseSnapshot,
+    readonly root: string,
+  ) {}
+  snapshot(to: string): Promise<void> {
+    return this.inner.snapshot(join(this.root, to));
   }
 }

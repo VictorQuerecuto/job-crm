@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import { dirname } from "node:path";
 import type {
   Clock,
+  DatabaseSnapshot,
   FileSystem,
   HttpClient,
   HttpResponse,
@@ -15,6 +16,7 @@ import { MacNotifier } from "./mac-notifier";
 import { ClaudeCodeProvider } from "./claude-code";
 
 export { ClaudeCodeProvider, DEFAULT_RESUMES_DIR } from "./claude-code";
+export { SqliteSnapshot } from "./sqlite-snapshot";
 
 /**
  * fetch()-based HttpClient with a per-host rate limit: requests to the same
@@ -101,7 +103,8 @@ export class NodeFileSystem implements FileSystem {
   }
 }
 
-export function realPorts(): Ports {
+/** The real adapters; `database` snapshots the connection the CRM was opened on. */
+export function realPorts({ database }: { database: DatabaseSnapshot }): Ports {
   return {
     http: new FetchHttpClient({
       // The Common Crawl index server is shared and slow: long timeouts, about one request a second.
@@ -111,5 +114,6 @@ export function realPorts(): Ports {
     notifier: process.platform === "darwin" ? new MacNotifier() : new ConsoleNotifier(),
     tailoring: new ClaudeCodeProvider(),
     fs: new NodeFileSystem(),
+    database,
   };
 }

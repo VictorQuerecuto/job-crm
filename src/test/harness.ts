@@ -3,10 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "vitest";
 import { createCrm, type CrmDeps } from "@/core/crm";
-import { openDatabase } from "@/core/db/client";
+import { SqliteSnapshot } from "@/adapters/sqlite-snapshot";
+import { openDatabase } from "@/server/database";
 import {
   FakeTailoringProvider,
   FixedClock,
+  TempDatabaseSnapshot,
   RecordingNotifier,
   ReplayHttpClient,
   TempFileSystem,
@@ -30,6 +32,7 @@ export function createTestCrm(options: Pick<CrmDeps, "inactiveAfterFailures"> = 
     notifier: new RecordingNotifier(),
     tailoring: new FakeTailoringProvider(),
     fs: new TempFileSystem(dir),
+    database: new TempDatabaseSnapshot(new SqliteSnapshot(database.sqlite), dir),
   };
   const crm = createCrm({ db: database.db, ports, resumesDir: "Resumes", profilePath: "master-profile.md", ...options });
   cleanups.push(() => {
