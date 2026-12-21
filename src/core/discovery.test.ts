@@ -132,6 +132,7 @@ describe("Common Crawl discovery", () => {
     const report = await crm.discoverCompanies(FAST);
 
     expect(report).toMatchObject({ index: "CC-MAIN-2026-51", complete: false, pagesFailed: 1 });
+    expect(report.failedRequests).toEqual([pageUrl(NEWEST, "boards.greenhouse.io/*", 1)]);
     expect(slugs(report.inserted)).toEqual(["greenhouse/figma", "greenhouse/notion", "greenhouse/stripe"]);
 
     http.replay(pageUrl(NEWEST, "boards.greenhouse.io/*", 1), "commoncrawl/greenhouse-page-1.ndjson");

@@ -13,6 +13,7 @@ if (report.upToDate) {
   console.log(`${report.index} was already processed; nothing to do.`);
 } else {
   for (const c of report.inserted) console.log(`  + ${c.ats}/${c.slug}`);
+  for (const url of report.failedRequests) console.warn(`  ✗ ${url}`);
   console.log(
     [
       `Index ${report.index}${report.complete ? "" : " (incomplete: will retry next run)"}`,

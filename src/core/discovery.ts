@@ -34,6 +34,8 @@ export interface DiscoveryReport {
   /** CDX requests that succeeded / gave up after retries (page-count requests included). */
   pagesFetched: number;
   pagesFailed: number;
+  /** CDX URLs that still failed after retries. */
+  failedRequests: string[];
   urlsSeen: number;
   /** Distinct boards found in the captured URLs. */
   candidates: number;
@@ -72,6 +74,7 @@ export async function discoverCompanies(ctx: Context, opts: DiscoveryOptions = {
     complete: false,
     pagesFetched: 0,
     pagesFailed: 0,
+    failedRequests: [],
     urlsSeen: 0,
     candidates: 0,
     known: 0,
@@ -85,6 +88,7 @@ export async function discoverCompanies(ctx: Context, opts: DiscoveryOptions = {
       return res;
     }
     report.pagesFailed++;
+    report.failedRequests.push(url);
     return null;
   };
 
@@ -101,6 +105,7 @@ export async function discoverCompanies(ctx: Context, opts: DiscoveryOptions = {
     const pages = count.status === 404 ? 0 : pageCount(count.body);
     if (pages === null) {
       report.pagesFailed++;
+      report.failedRequests.push(`${base}&showNumPages=true`);
       continue;
     }
     for (let page = 0; page < pages; page++) {
