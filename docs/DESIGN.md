@@ -86,6 +86,42 @@ Every transition writes a `StatusChange` row, so time-in-stage and follow-up tim
 - **One-time import** of existing `Victor_Querecuto_Resume_<Company>_<Role>.pdf` files as Applications with status `Applied`, dated from the file. Statuses are then corrected by hand.
 - launchd jobs: sync (twice daily), discovery (monthly), backup (nightly).
 
+## UI design
+
+The visual style takes inspiration from Perplexity's "Automate Your Job Search" page: calm, editorial and airy, a warm-paper look rather than a dense SaaS dashboard. Take inspiration only: don't copy their logo, wordmark, proprietary fonts or copy.
+
+**Tokens**
+| Token | Value | Use |
+|---|---|---|
+| `bg` | `#FAF8F5` | App background (warm off-white) |
+| `surface` | `#FFFFFF` | Cards, panels |
+| `surface-muted` | `#F3F0EA` | Soft blocks, hover, empty states |
+| `border` | `rgba(28,28,28,0.08)` | 1px hairlines on cards and dividers |
+| `ink` | `#0B2833` | Serif headings (deep teal-navy) |
+| `text` | `#1C1C1C` | Body text |
+| `text-muted` | `#6B6B6B` | Secondary text, metadata |
+| `primary` | `#252525` | Primary buttons (pill, light text) |
+| `success` | green (check icons) | Done/positive states |
+| `footer-dark` | `#15171B` | Optional dark band/sidebar accent |
+
+**Typography**
+- Headings: a serif (e.g. **Newsreader** or **Source Serif 4**), semibold, tight leading, `ink` colour. Large page titles, with smaller section titles.
+- Body and UI: a clean sans (e.g. **Inter**), 14–16px, 400/500 weights.
+- Meta labels: small uppercase text with wide letter-spacing, optionally monospace (like "DAILY · 8:00 AM"). Use for timestamps, ATS source and counts.
+
+**Shape and space**
+- Cards: white, 1px hairline border, 12–16px radius, no heavy shadows (at most a very soft one). Generous padding and whitespace.
+- Buttons: pill-shaped (`radius: 9999px`). Primary is dark-filled; secondary is white with a hairline border.
+- Inputs: a large rounded field with the action button inside it on the right (like the LinkedIn-URL field). Use this for search and "paste a URL".
+- Icons: thin line icons (e.g. Lucide) at small sizes.
+- Status: small pills with soft tinted backgrounds, plus green check rows for completed steps. Accordions use `+`/`×` toggles.
+
+**How it applies to screens**
+- **Feed:** a centred column of job cards (company, title, serif title optional, meta label row with ATS · location · posted, fit-score pill, Save/Dismiss actions). Filters sit in the large pill search field and a chip row.
+- **Application board:** columns by status, with cards in the same card style; a detail page holds the status timeline as check-rows.
+- **Digest feel:** the post-sync summary in the UI resembles their "Daily job digest" card ("12 new matches today").
+- Light mode only in v1.
+
 ## Build order
 
 1. Data model, sync script and Greenhouse/Lever/Ashby clients with the loose filter, using the seed list.
