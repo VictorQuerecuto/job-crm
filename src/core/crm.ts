@@ -27,6 +27,33 @@ export interface SeedCompany {
 
 const STAFFING_AGENCY_BLOCKLIST = "staffingAgencyBlocklist";
 
+/** Well-known staffing agencies and contract-staffing firms, used until the user edits the list. */
+export const DEFAULT_STAFFING_AGENCIES = [
+  "Robert Half",
+  "TEKsystems",
+  "Insight Global",
+  "Randstad",
+  "Kforce",
+  "Apex Systems",
+  "Aerotek",
+  "Adecco",
+  "ManpowerGroup",
+  "Experis",
+  "Kelly Services",
+  "Hays",
+  "Akkodis",
+  "Modis",
+  "Collabera",
+  "CyberCoders",
+  "Motion Recruitment",
+  "Jobot",
+  "Beacon Hill Staffing Group",
+  "Revature",
+  "Actalent",
+  "Allegis Group",
+  "Harnham",
+];
+
 const normalizeCompanyName = (name: string) => name.trim().toLowerCase();
 
 export interface FeedJob {
@@ -313,7 +340,7 @@ export function createCrm({
   }
 
   function staffingAgencyBlocklist(): string[] {
-    return readSetting<string[]>(STAFFING_AGENCY_BLOCKLIST, []);
+    return readSetting<string[]>(STAFFING_AGENCY_BLOCKLIST, DEFAULT_STAFFING_AGENCIES);
   }
 
   async function syncCompany(company: Company): Promise<BoardSyncResult> {
