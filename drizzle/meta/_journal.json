@@ -12,8 +12,50 @@
     {
       "idx": 1,
       "version": "6",
-      "when": 1797892722865,
-      "tag": "0001_discovery_runs",
+      "when": 1797892232637,
+      "tag": "0001_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797892340284,
+      "tag": "0002_board_failures",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797892404054,
+      "tag": "0003_applications",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797892473960,
+      "tag": "0004_feed_views",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797892673742,
+      "tag": "0005_notes_contacts",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797892840946,
+      "tag": "0006_tailoring",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797892978162,
+      "tag": "0007_discovery_runs",
       "breakpoints": true
     }
   ]

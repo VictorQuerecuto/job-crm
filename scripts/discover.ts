@@ -1,4 +1,4 @@
-/** Monthly Common Crawl scan for new Greenhouse, Lever and Ashby boards (run by launchd; see scripts/launchd-discover.ts). */
+/** Monthly Common Crawl scan for new Greenhouse, Lever and Ashby boards (run by launchd: npm run schedule:install). */
 import { getCrm } from "@/server/crm";
 
 const started = Date.now();

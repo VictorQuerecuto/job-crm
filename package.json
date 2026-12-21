@@ -10,12 +10,15 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:smoke": "SMOKE=1 vitest run smoke",
+    "test:smoke:tailoring": "SMOKE_TAILORING=1 vitest run claude-code.smoke",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "seed": "tsx scripts/seed.ts",
     "sync": "tsx scripts/sync.ts",
-    "discover": "tsx scripts/discover.ts",
-    "launchd:discover": "tsx scripts/launchd-discover.ts"
+    "schedule:install": "tsx scripts/schedule.ts install",
+    "schedule:uninstall": "tsx scripts/schedule.ts uninstall",
+    "import-resumes": "tsx scripts/import-resumes.ts",
+    "discover": "tsx scripts/discover.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",

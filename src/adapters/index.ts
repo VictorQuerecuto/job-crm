@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type {
   Clock,
@@ -8,9 +8,11 @@ import type {
   Notification,
   Notifier,
   Ports,
-  TailoringProvider,
-  TailoringResult,
 } from "@/core/ports";
+import { MacNotifier } from "./mac-notifier";
+import { ClaudeCodeProvider } from "./claude-code";
+
+export { ClaudeCodeProvider, DEFAULT_RESUMES_DIR } from "./claude-code";
 
 /**
  * fetch()-based HttpClient with a per-host rate limit: requests to the same
@@ -57,17 +59,10 @@ export class FetchHttpClient implements HttpClient {
 
 export const systemClock: Clock = { now: () => new Date() };
 
-/** Placeholder until macOS notifications land (issue #13): logs to stdout. */
+/** Logs notifications to stdout; used off macOS. */
 export class ConsoleNotifier implements Notifier {
   async notify(n: Notification): Promise<void> {
     console.log(`[notify] ${n.title}: ${n.body}${n.url ? ` (${n.url})` : ""}`);
-  }
-}
-
-/** Placeholder until ClaudeCodeProvider lands (issue #11). */
-export class UnavailableTailoringProvider implements TailoringProvider {
-  async tailor(): Promise<TailoringResult> {
-    return { ok: false, error: "Tailoring is not set up yet." };
   }
 }
 
@@ -82,6 +77,9 @@ export class NodeFileSystem implements FileSystem {
   list(dir: string) {
     return readdir(dir);
   }
+  async modifiedAt(path: string) {
+    return (await stat(path)).mtime;
+  }
 }
 
 export function realPorts(): Ports {
@@ -91,8 +89,8 @@ export function realPorts(): Ports {
       hosts: { "index.commoncrawl.org": { timeoutMs: 180_000, minIntervalMs: 1_000 } },
     }),
     clock: systemClock,
-    notifier: new ConsoleNotifier(),
-    tailoring: new UnavailableTailoringProvider(),
+    notifier: process.platform === "darwin" ? new MacNotifier() : new ConsoleNotifier(),
+    tailoring: new ClaudeCodeProvider(),
     fs: new NodeFileSystem(),
   };
 }
