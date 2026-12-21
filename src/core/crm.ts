@@ -49,6 +49,15 @@ export interface SyncReport {
   boards: BoardSyncResult[];
 }
 
+export interface ManualJobInput {
+  company: string;
+  title: string;
+  url: string;
+  description: string;
+  location?: string;
+  remote?: boolean;
+}
+
 export interface CrmDeps {
   db: Db;
   ports: Ports;
@@ -166,6 +175,51 @@ export function createCrm({
       return { boards };
     },
 
+    /**
+     * "+ Add job": stores a posting from a system the feed doesn't cover (Workday,
+     * iCIMS, company sites) under a manual Company. Manual Companies have no ATS
+     * client, so sync never fetches them and never marks their Jobs closed.
+     * Re-adding the same URL for the same Company updates the Job in place.
+     */
+    async addManualJob(input: ManualJobInput): Promise<{ id: number }> {
+      const name = input.company.trim();
+      const url = input.url.trim();
+      const title = input.title.trim();
+      if (!name || !url || !title || !input.description.trim()) {
+        throw new Error("Company, title, URL and description are required");
+      }
+      const now = ports.clock.now();
+      return db.transaction((tx) => {
+        const slug = manualSlug(name);
+        const company =
+          tx
+            .insert(companies)
+            .values({ userId, ats: "manual", slug, name, source: "manual" })
+            .onConflictDoNothing()
+            .returning({ id: companies.id })
+            .get() ??
+          tx
+            .select({ id: companies.id })
+            .from(companies)
+            .where(and(eq(companies.userId, userId), eq(companies.ats, "manual"), eq(companies.slug, slug)))
+            .get()!;
+        const fields = {
+          title,
+          location: input.location?.trim() ?? "",
+          remote: input.remote ?? false,
+          url,
+          description: input.description,
+          lastSeenAt: now,
+        };
+        return tx
+          .insert(jobs)
+          .values({ ...fields, userId, companyId: company.id, atsJobId: url, firstSeenAt: now })
+          .onConflictDoUpdate({ target: [jobs.companyId, jobs.atsJobId], set: fields })
+          .returning({ id: jobs.id })
+          .get();
+      });
+    },
+
     /** One Job with its full saved description, or null if it isn't this user's. */
     async getJob(id: number): Promise<JobDetail | null> {
       const row = db
@@ -196,6 +250,11 @@ export function createCrm({
 }
 
 export type Crm = ReturnType<typeof createCrm>;
+
+/** Manual Companies are keyed by a normalised name so "Bigcorp" and "bigcorp " share one. */
+function manualSlug(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || name.toLowerCase();
+}
 
 async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const results = new Array<R>(items.length);
