@@ -32,7 +32,7 @@ export function createTailorAndApply(
       result = { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
     const outcome = result.ok
-      ? { resumePdfPath: result.pdfPath, tailoringGaps: JSON.stringify(result.gaps), tailoringError: null }
+      ? { resumePdfPath: result.pdfPath, tailoringGaps: result.gaps, tailoringError: null }
       : { tailoringError: result.error || "Tailoring failed" };
     if (requireApplication(applicationId).status === "Tailoring") {
       transition(applicationId, "Saved", outcome);

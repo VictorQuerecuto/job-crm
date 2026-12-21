@@ -163,7 +163,7 @@ export function createApplications(ctx: CoreContext) {
     return {
       ...summary,
       ...extra,
-      gaps: extra.gaps ? (JSON.parse(extra.gaps) as string[]) : [],
+      gaps: extra.gaps ?? [],
       history,
       notes: notesFor(ctx, id),
       contacts: contactsFor(ctx, id),

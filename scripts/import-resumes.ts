@@ -3,14 +3,10 @@
  * Usage: npm run import-resumes -- [dir]   (default: $JOB_CRM_RESUMES_DIR or ~/Downloads/Documents/Job Search/Resumes)
  * Safe to re-run: already-imported files are left alone.
  */
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { DEFAULT_RESUMES_DIR } from "@/adapters";
 import { getCrm } from "@/server/crm";
 
-const dir =
-  process.argv[2] ??
-  process.env.JOB_CRM_RESUMES_DIR ??
-  join(homedir(), "Downloads", "Documents", "Job Search", "Resumes");
+const dir = process.argv[2] ?? DEFAULT_RESUMES_DIR;
 
 const report = await getCrm().importResumes(dir);
 for (const r of report.imported) {

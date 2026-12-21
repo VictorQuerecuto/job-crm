@@ -1,12 +1,7 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { getCrm } from "@/server/crm";
-
-function revalidate(id: number) {
-  revalidatePath("/applications");
-  revalidatePath(`/applications/${id}`);
-}
+import { revalidateApplication as revalidate } from "../revalidate";
 
 /** Tailor button: moves the Application to Tailoring and lets the provider run in the background. */
 export async function startTailoring(form: FormData): Promise<void> {
