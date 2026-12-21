@@ -15,6 +15,7 @@ Title: **Full Stack Developer**
 - Languages: Java, SQL, Python
 - Frameworks: Spring, Spring Boot, Node.js
 - Cloud/DevOps: AWS (Lambda, S3), Jenkins CI/CD, Git
+- Databases: Oracle, MySQL; query design and tuning
 
 ## Not claimed — never add unless confirmed
 Kafka, Kubernetes, React, Golang
@@ -134,7 +135,7 @@ describe("Profile", () => {
     expect(profile).toMatchObject({ ok: true, path: "master-profile.md", markdown: PROFILE });
     const terms = profile.ok ? profile.keywords.map((k) => k.term) : [];
     expect(terms).toEqual(
-      expect.arrayContaining(["Java", "SQL", "Python", "Spring Boot", "Node.js", "AWS", "Lambda", "S3", "Jenkins CI/CD"]),
+      expect.arrayContaining(["Java", "SQL", "Python", "Spring Boot", "Node.js", "AWS", "Lambda", "S3", "Jenkins CI/CD", "MySQL", "query design and tuning"]),
     );
     expect(terms).not.toContain("Kafka");
     expect(terms).not.toContain("React");

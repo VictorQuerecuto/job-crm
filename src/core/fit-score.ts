@@ -101,7 +101,7 @@ function splitTerms(list: string): string[] {
     }
     return "";
   });
-  for (const item of withoutParens.split(",")) terms.push(...splitSlashes(item.replace(/[*_`]/g, "").trim()));
+  for (const item of withoutParens.split(/[,;]/)) terms.push(...splitSlashes(item.replace(/[*_`]/g, "").trim()));
   return terms.filter((t) => t.length > 0);
 }
 
