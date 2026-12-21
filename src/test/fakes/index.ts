@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type {
   Clock,
@@ -78,5 +78,8 @@ export class TempFileSystem implements FileSystem {
   }
   async list(dir: string): Promise<string[]> {
     return readdir(this.resolve(dir));
+  }
+  async modifiedAt(path: string): Promise<Date> {
+    return (await stat(this.resolve(path))).mtime;
   }
 }
