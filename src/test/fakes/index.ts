@@ -57,8 +57,11 @@ export class RecordingNotifier implements Notifier {
 export class FakeTailoringProvider implements TailoringProvider {
   readonly requests: TailoringRequest[] = [];
   result: TailoringResult = { ok: true, pdfPath: "/resumes/fake.pdf", gaps: [] };
+  /** When set, tailor() rejects with this instead of returning `result` (e.g. `claude` not installed). */
+  throws?: Error;
   async tailor(request: TailoringRequest): Promise<TailoringResult> {
     this.requests.push(request);
+    if (this.throws) throw this.throws;
     return this.result;
   }
 }
