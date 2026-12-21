@@ -80,4 +80,13 @@ describe("fit score", () => {
       expect(s).toBeLessThanOrEqual(100);
     }
   });
+
+  it("sorts the Feed by fit score, best first, by default", async () => {
+    // UNRELATED is posted last, so newest-first ordering would put it on top.
+    const { crm } = await syncedCrm([MATCHING, UNRELATED]);
+
+    const feed = await crm.listFeed();
+
+    expect(feed.map((j) => j.title)).toEqual([MATCHING.title, UNRELATED.title]);
+  });
 });

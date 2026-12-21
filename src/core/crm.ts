@@ -182,14 +182,14 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
       return row ?? null;
     },
 
-    /** Open Jobs for the Feed, newest first. */
+    /** Open Jobs for the Feed, best fit first, then newest. */
     async listFeed(): Promise<FeedJob[]> {
       return db
         .select(feedColumns)
         .from(jobs)
         .innerJoin(companies, eq(jobs.companyId, companies.id))
         .where(and(eq(jobs.userId, userId), eq(jobs.state, "open")))
-        .orderBy(desc(jobs.postedAt), desc(jobs.id))
+        .orderBy(desc(jobs.fitScore), desc(jobs.postedAt), desc(jobs.id))
         .all();
     },
   };
