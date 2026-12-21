@@ -573,3 +573,20 @@ a {
   flex: 1;
   font-weight: 500;
 }
+
+/* Fit score: Profile page */
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.profile-markdown {
+  margin: var(--space-4) 0 0;
+  white-space: pre-wrap;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.6;
+}

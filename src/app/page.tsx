@@ -14,6 +14,7 @@ import { getCrm } from "@/server/crm";
 import { SaveJobButton } from "./applications/save-job-button";
 import { Card, Chip, MetaLabel, PillButton, PillInput, PillLink, StatusPill } from "@/ui";
 import { deleteViewAction, saveViewAction } from "./actions";
+import { FitPill } from "@/ui/fit-pill";
 import { TriageButtons } from "./triage-buttons";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +28,7 @@ export default async function FeedPage({ searchParams }: { searchParams: Promise
   const selectedView = query.view ? await crm.getView(Number(query.view)) : null;
   const filters = selectedView?.filters ?? feedFiltersFromQuery(query);
 
+  await crm.refreshFitScores();
   const jobs = await crm.listFeed(filters);
   // "New" markers are computed against the previous visit, then cleared by this one.
   await crm.recordFeedVisit();
@@ -39,13 +41,17 @@ export default async function FeedPage({ searchParams }: { searchParams: Promise
           <MetaLabel items={["Feed"]} />
           <div className="row">
             <PillLink href="/applications">Board</PillLink>
+            <PillLink href="/profile">Profile</PillLink>
             <PillLink href="/jobs/new">
               <Plus size={14} strokeWidth={1.5} /> Add job
             </PillLink>
           </div>
         </div>
         <h1 className="page-title">Open roles</h1>
-        <p className="page-subtitle">Engineering jobs from the boards you follow, refreshed on every sync.</p>
+        <p className="page-subtitle">
+          Engineering jobs from the boards you follow, best fit first. Fit comes from your{" "}
+          <Link href="/profile">master profile</Link> and <Link href="/settings">keywords</Link>.
+        </p>
         <PillLink href="/settings">Settings</PillLink>
       </header>
 
@@ -180,6 +186,7 @@ function JobCard({ job }: { job: FeedJob }) {
         <span className="row">
           {job.isNew && <StatusPill tone="success">New</StatusPill>}
           {job.remote && <StatusPill tone="info">Remote</StatusPill>}
+          <FitPill score={job.fitScore} />
         </span>
       </div>
       <h3 className="job-card__title">

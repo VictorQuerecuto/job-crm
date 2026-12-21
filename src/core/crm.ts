@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import { and, asc, desc, eq, ne, notInArray, sql } from "drizzle-orm";
 import { atsClients } from "./ats";
 import type { Db } from "./db/client";
 import { applications, companies, feedVisits, jobs, savedViews, settings, statusChanges, type Company } from "./db/schema";
 import { type FeedFilters, matchesFeedFilters } from "./feed-filters";
+import { combineKeywords, fitScore, profileKeywords, type Keyword } from "./fit-score";
 import { passesLooseFilter } from "./loose-filter";
 import type { Ports } from "./ports";
 import { APPLICATION_STATUSES, canTransition, type ApplicationStatus } from "./status";
@@ -32,6 +34,8 @@ export interface FeedJob {
   url: string;
   postedAt: Date | null;
   firstSeenAt: Date;
+  /** 0–100 overlap with the master profile and keyword list; null until first scored. */
+  fitScore: number | null;
   /** First seen after the user's last Feed visit (or the Feed was never visited). */
   isNew: boolean;
 }
@@ -63,6 +67,23 @@ export interface BoardSyncResult {
 export interface SyncReport {
   boards: BoardSyncResult[];
 }
+
+/** Fit-score settings. */
+export interface FitSettings {
+  /** Master profile file; null means the default (the tailor-resume skill's master-profile.md). */
+  profilePath: string | null;
+  /** Extra keywords on top of those taken from the profile. */
+  keywords: string[];
+}
+
+/** The master profile as shown on the Profile page. */
+export type Profile =
+  | { ok: true; path: string; markdown: string; keywords: Keyword[] }
+  | { ok: false; path: string; error: string };
+
+const FIT_SETTINGS = "fit";
+const FIT_SCORED_WITH = "fit.scoredWith";
+const DEFAULT_FIT_SETTINGS: FitSettings = { profilePath: null, keywords: [] };
 
 /** Thrown when a status change isn't allowed by the status machine (see ./status). */
 export class InvalidTransitionError extends Error {
@@ -122,6 +143,8 @@ export interface CrmDeps {
   concurrency?: number;
   /** Consecutive failed fetches after which a board is marked inactive and no longer synced. */
   inactiveAfterFailures?: number;
+  /** Master profile used when Settings doesn't name one. */
+  defaultProfilePath: string;
 }
 
 export const DEFAULT_INACTIVE_AFTER_FAILURES = 7;
@@ -137,6 +160,7 @@ const feedColumns = {
   url: jobs.url,
   postedAt: jobs.postedAt,
   firstSeenAt: jobs.firstSeenAt,
+  fitScore: jobs.fitScore,
 };
 
 const applicationColumns = {
@@ -163,6 +187,7 @@ export function createCrm({
   userId = DEFAULT_USER_ID,
   concurrency = 4,
   inactiveAfterFailures = DEFAULT_INACTIVE_AFTER_FAILURES,
+  defaultProfilePath,
 }: CrmDeps) {
   function readSetting<T>(key: string, fallback: T): T {
     const row = db
@@ -179,6 +204,50 @@ export function createCrm({
       .values({ userId, key, value: json })
       .onConflictDoUpdate({ target: [settings.userId, settings.key], set: { value: json } })
       .run();
+  }
+
+  function loadFitSettings(): FitSettings {
+    return { ...DEFAULT_FIT_SETTINGS, ...readSetting<Partial<FitSettings>>(FIT_SETTINGS, {}) };
+  }
+
+  function profilePath(fit: FitSettings): string {
+    return fit.profilePath ?? defaultProfilePath;
+  }
+
+  /** The master profile text, or null when the file can't be read. */
+  async function readProfile(fit: FitSettings): Promise<string | null> {
+    try {
+      return await ports.fs.readText(profilePath(fit));
+    } catch {
+      return null;
+    }
+  }
+
+  /** What the current scores were computed from, so a changed profile file can be detected. */
+  async function fitInputs() {
+    const fit = loadFitSettings();
+    const profile = await readProfile(fit);
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify([profilePath(fit), profile, fit.keywords]))
+      .digest("hex");
+    return { fit, profile, fingerprint };
+  }
+
+  /** Recomputes the fit score of every one of this user's Jobs. */
+  async function rescoreAll(): Promise<void> {
+    const { fit, profile, fingerprint } = await fitInputs();
+    const keywords = combineKeywords(profile ? profileKeywords(profile) : [], fit.keywords);
+    const rows = db
+      .select({ id: jobs.id, title: jobs.title, description: jobs.description })
+      .from(jobs)
+      .where(eq(jobs.userId, userId))
+      .all();
+    db.transaction((tx) => {
+      for (const row of rows) {
+        tx.update(jobs).set({ fitScore: fitScore(keywords, row) }).where(eq(jobs.id, row.id)).run();
+      }
+    });
+    writeSetting(FIT_SCORED_WITH, fingerprint);
   }
 
   function staffingAgencyBlocklist(): string[] {
@@ -282,7 +351,43 @@ export function createCrm({
         .all()
         .filter((c) => atsClients[c.ats] && !agencies.has(normalizeCompanyName(c.name)));
       const boards = await mapWithConcurrency(targets, concurrency, syncCompany);
+      await rescoreAll();
       return { boards };
+    },
+
+    async getFitSettings(): Promise<FitSettings> {
+      return loadFitSettings();
+    },
+
+    /** Saves fit-score settings and recomputes every Job's fit score. */
+    async updateFitSettings(changes: Partial<FitSettings>): Promise<FitSettings> {
+      const current = loadFitSettings();
+      const next: FitSettings = {
+        profilePath: changes.profilePath !== undefined ? changes.profilePath?.trim() || null : current.profilePath,
+        keywords: changes.keywords
+          ? [...new Set(changes.keywords.map((k) => k.trim()).filter(Boolean))]
+          : current.keywords,
+      };
+      writeSetting(FIT_SETTINGS, next);
+      await rescoreAll();
+      return next;
+    },
+
+    /** The master profile, read-only, with the weighted keywords the fit score takes from it. */
+    async getProfile(): Promise<Profile> {
+      const fit = loadFitSettings();
+      const path = profilePath(fit);
+      const markdown = await readProfile(fit);
+      if (markdown === null) return { ok: false, path, error: `Couldn't read the master profile at ${path}.` };
+      return { ok: true, path, markdown, keywords: profileKeywords(markdown) };
+    },
+
+    /** Recomputes fit scores if the profile file (or settings) changed since they were last computed. */
+    async refreshFitScores(): Promise<{ rescored: boolean }> {
+      const { fingerprint } = await fitInputs();
+      if (fingerprint === readSetting<string | null>(FIT_SCORED_WITH, null)) return { rescored: false };
+      await rescoreAll();
+      return { rescored: true };
     },
 
     /**
@@ -299,7 +404,7 @@ export function createCrm({
         throw new Error("Company, title, URL and description are required");
       }
       const now = ports.clock.now();
-      return db.transaction((tx) => {
+      const added = db.transaction((tx) => {
         const slug = manualSlug(name);
         const company =
           tx
@@ -328,6 +433,8 @@ export function createCrm({
           .returning({ id: jobs.id })
           .get();
       });
+      await rescoreAll();
+      return added;
     },
 
     /** One Job with its full saved description, or null if it isn't this user's. */
@@ -436,7 +543,7 @@ export function createCrm({
       writeSetting(STAFFING_AGENCY_BLOCKLIST, cleaned);
     },
 
-    /** Open Jobs for the Feed matching `filters`, newest first. */
+    /** Open Jobs for the Feed matching `filters`, best fit first, then newest. */
     async listFeed(filters: FeedFilters = {}): Promise<FeedJob[]> {
       const rows = db
         .select(feedColumns)
@@ -450,7 +557,7 @@ export function createCrm({
             eq(companies.blocked, false),
           ),
         )
-        .orderBy(desc(jobs.postedAt), desc(jobs.id))
+        .orderBy(desc(jobs.fitScore), desc(jobs.postedAt), desc(jobs.id))
         .all();
       const now = ports.clock.now();
       const lastVisit = db
