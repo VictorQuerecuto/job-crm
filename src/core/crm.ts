@@ -9,7 +9,7 @@ import { applications, companies, feedVisits, jobs, savedViews, settings, status
 import { type FeedFilters, feedFiltersToQuery, matchesFeedFilters } from "./feed-filters";
 import { combineKeywords, fitScore, profileKeywords, type Keyword } from "./fit-score";
 import { importResumes, type ImportReport } from "./import-resumes";
-import { passesLooseFilter } from "./loose-filter";
+import { cleanTerms, DEFAULT_LOOSE_FILTER, type LooseFilterConfig, passesLooseFilter } from "./loose-filter";
 import { buildTailoringPrompt, isResumeFileFor } from "./tailoring";
 import { createNotesAndContacts, type ContactEntry, type FollowUp, type NoteEntry } from "./notes-contacts";
 import type { Ports, TailoringRequest, TailoringResult } from "./ports";
@@ -308,6 +308,10 @@ export function createCrm({
     writeSetting(FIT_SCORED_WITH, fingerprint);
   }
 
+  function loadLooseFilterConfig(): LooseFilterConfig {
+    return { ...DEFAULT_LOOSE_FILTER, ...readSetting<Partial<LooseFilterConfig>>("looseFilter", {}) };
+  }
+
   function staffingAgencyBlocklist(): string[] {
     return readSetting<string[]>(STAFFING_AGENCY_BLOCKLIST, []);
   }
@@ -330,7 +334,8 @@ export function createCrm({
         .get();
       return { ...result, ok: false, error: fetched.error, stored: 0, deactivated: !updated?.active };
     }
-    const kept = fetched.jobs.filter(passesLooseFilter);
+    const looseFilter = loadLooseFilterConfig();
+    const kept = fetched.jobs.filter((job) => passesLooseFilter(job, looseFilter));
     db.transaction((tx) => {
       for (const job of kept) {
         const fields = {
@@ -379,13 +384,14 @@ export function createCrm({
       .orderBy(desc(jobs.fitScore), desc(jobs.postedAt), desc(jobs.id))
       .all();
     const now = ports.clock.now();
+    const extraUsLocations = loadLooseFilterConfig().extraLocations;
     const lastVisit = db
       .select({ at: feedVisits.lastVisitAt })
       .from(feedVisits)
       .where(eq(feedVisits.userId, userId))
       .get()?.at;
     return rows
-      .filter((job) => matchesFeedFilters(job, filters, now))
+      .filter((job) => matchesFeedFilters(job, filters, now, extraUsLocations))
       .map((job) => ({ ...job, isNew: !lastVisit || job.firstSeenAt > lastVisit }));
   }
 
@@ -826,6 +832,23 @@ export function createCrm({
         .set({ blocked: true })
         .where(and(eq(companies.userId, userId), eq(companies.id, companyId)))
         .run();
+    },
+
+    /** Which fetched Jobs sync stores: title keywords and extra US location terms. */
+    async getLooseFilterConfig(): Promise<LooseFilterConfig> {
+      return loadLooseFilterConfig();
+    },
+
+    /** Saves the loose-filter config; it applies from the next sync (stored Jobs are kept). */
+    async updateLooseFilterConfig(changes: Partial<LooseFilterConfig>): Promise<LooseFilterConfig> {
+      const current = loadLooseFilterConfig();
+      const next: LooseFilterConfig = {
+        titleInclude: cleanTerms(changes.titleInclude ?? current.titleInclude),
+        titleExclude: cleanTerms(changes.titleExclude ?? current.titleExclude),
+        extraLocations: cleanTerms(changes.extraLocations ?? current.extraLocations),
+      };
+      writeSetting("looseFilter", next);
+      return next;
     },
 
     /** Company names treated as staffing agencies; sync skips them. */

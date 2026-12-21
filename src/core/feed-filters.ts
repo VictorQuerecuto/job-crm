@@ -1,3 +1,5 @@
+import { isFloridaLocation, isUsLocation } from "./loose-filter";
+
 /**
  * Feed filters: the hard filters a user applies on top of the stored Jobs.
  * Every field is optional; an empty/absent field doesn't narrow anything.
@@ -36,25 +38,28 @@ interface FilterableJob {
   fitScore?: number | null;
 }
 
+const isRemote = (job: FilterableJob) => job.remote || /\bremote\b/i.test(job.location);
+
 /**
- * Stored Jobs already passed the loose filter (US, Remote-US or Florida), so a
- * remote Job here is a Remote-US Job.
+ * Manually added Jobs skip the loose filter, so Remote-US checks the location
+ * is in the US rather than trusting the remote flag alone.
  */
-const LOCATION_MATCHERS: Record<FeedLocation, (job: FilterableJob) => boolean> = {
-  "remote-us": (job) => job.remote,
+const LOCATION_MATCHERS: Record<FeedLocation, (job: FilterableJob, extraUsLocations: string[]) => boolean> = {
+  "remote-us": (job, extra) => isRemote(job) && isUsLocation(job.location, extra),
   orlando: (job) => /\borlando\b/i.test(job.location),
-  florida: (job) => /\bflorida\b|,\s*FL\b/i.test(job.location),
+  florida: (job) => isFloridaLocation(job.location),
 };
 
 const DAY_MS = 86_400_000;
 
-export function matchesFeedFilters(job: FilterableJob, filters: FeedFilters, now: Date): boolean {
+/** `extraUsLocations`: the loose-filter Setting's extra location terms, which also count as US here. */
+export function matchesFeedFilters(job: FilterableJob, filters: FeedFilters, now: Date, extraUsLocations: string[] = []): boolean {
   const title = job.title.toLowerCase();
   const include = clean(filters.include);
   if (include.length > 0 && !include.some((k) => title.includes(k))) return false;
   if (clean(filters.exclude).some((k) => title.includes(k))) return false;
   const locations = filters.locations ?? [];
-  if (locations.length > 0 && !locations.some((l) => LOCATION_MATCHERS[l]?.(job))) return false;
+  if (locations.length > 0 && !locations.some((l) => LOCATION_MATCHERS[l]?.(job, extraUsLocations))) return false;
   if (filters.postedWithinDays != null && filters.postedWithinDays > 0) {
     const posted = (job.postedAt ?? job.firstSeenAt).getTime();
     if (posted < now.getTime() - filters.postedWithinDays * DAY_MS) return false;
