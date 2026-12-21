@@ -58,3 +58,22 @@ export const jobs = sqliteTable(
 export type Company = typeof companies.$inferSelect;
 export type Job = typeof jobs.$inferSelect;
 
+
+/** A named set of Feed filters; `filters` is the FeedFilters object as JSON. */
+export const savedViews = sqliteTable(
+  "saved_views",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: text("user_id").notNull(),
+    name: text("name").notNull(),
+    filters: text("filters").notNull(),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("saved_views_user_name").on(t.userId, t.name)],
+);
+
+/** When each user last visited the Feed; drives the "new since last visit" marker. */
+export const feedVisits = sqliteTable("feed_visits", {
+  userId: text("user_id").primaryKey(),
+  lastVisitAt: timestamp("last_visit_at").notNull(),
+});
