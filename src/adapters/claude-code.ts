@@ -5,8 +5,9 @@ import { join } from "node:path";
 import type { TailoringProvider, TailoringRequest, TailoringResult } from "@/core/ports";
 import { buildTailoringPrompt, RESULT_MARKER } from "@/core/tailoring";
 
-/** Where the tailor-resume skill saves tailored PDFs. */
-export const DEFAULT_RESUMES_DIR = join(homedir(), "Downloads", "Documents", "Job Search", "Resumes");
+/** Where the tailor-resume skill saves tailored PDFs (override with JOB_CRM_RESUMES_DIR, as the import script does). */
+export const DEFAULT_RESUMES_DIR =
+  process.env.JOB_CRM_RESUMES_DIR ?? join(homedir(), "Downloads", "Documents", "Job Search", "Resumes");
 export const DEFAULT_SKILL_DIR = join(homedir(), ".claude", "skills", "tailor-resume");
 
 export interface CommandResult {

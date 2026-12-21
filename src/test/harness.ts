@@ -31,7 +31,7 @@ export function createTestCrm(options: Pick<CrmDeps, "inactiveAfterFailures"> = 
     tailoring: new FakeTailoringProvider(),
     fs: new TempFileSystem(dir),
   };
-  const crm = createCrm({ db: database.db, ports, resumesDir: "Resumes", ...options });
+  const crm = createCrm({ db: database.db, ports, resumesDir: "Resumes", defaultProfilePath: "master-profile.md", ...options });
   cleanups.push(() => {
     database.close();
     rmSync(dir, { recursive: true, force: true });

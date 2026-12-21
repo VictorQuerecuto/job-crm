@@ -46,7 +46,7 @@ export interface FileSystem {
   readText(path: string): Promise<string>;
   writeText(path: string, contents: string): Promise<void>;
   list(dir: string): Promise<string[]>;
-  /** Last modification time of a file. */
+  /** The file's last modification time. */
   modifiedAt(path: string): Promise<Date>;
 }
 

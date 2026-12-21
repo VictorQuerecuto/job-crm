@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_RESUMES_DIR, realPorts } from "@/adapters";
 import { createCrm, type Crm } from "@/core/crm";
@@ -10,11 +11,19 @@ export function databasePath(): string {
 
 const globalForCrm = globalThis as unknown as { __jobCrm?: Crm };
 
+/** The tailor-resume skill's master profile: the source of truth for facts and fit-score keywords. */
+export const DEFAULT_PROFILE_PATH = join(homedir(), ".claude", "skills", "tailor-resume", "references", "master-profile.md");
+
 /** One CRM per process, wired to the real adapters and the local SQLite file. */
 export function getCrm(): Crm {
   if (!globalForCrm.__jobCrm) {
     const { db } = openDatabase(databasePath());
-    globalForCrm.__jobCrm = createCrm({ db, ports: realPorts(), resumesDir: DEFAULT_RESUMES_DIR });
+    globalForCrm.__jobCrm = createCrm({
+      db,
+      ports: realPorts(),
+      defaultProfilePath: DEFAULT_PROFILE_PATH,
+      resumesDir: DEFAULT_RESUMES_DIR,
+    });
   }
   return globalForCrm.__jobCrm;
 }
