@@ -1,7 +1,7 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { atsClients } from "./ats";
 import type { Db } from "./db/client";
-import { companies, jobs, type Company } from "./db/schema";
+import { companies, jobs, settings, type Company } from "./db/schema";
 import { passesLooseFilter } from "./loose-filter";
 import type { Ports } from "./ports";
 
@@ -15,8 +15,13 @@ export interface SeedCompany {
   slug: string;
 }
 
+const STAFFING_AGENCY_BLOCKLIST = "staffingAgencyBlocklist";
+
+const normalizeCompanyName = (name: string) => name.trim().toLowerCase();
+
 export interface FeedJob {
   id: number;
+  companyId: number;
   company: string;
   ats: Company["ats"];
   title: string;
@@ -57,6 +62,7 @@ export interface CrmDeps {
 
 const feedColumns = {
   id: jobs.id,
+  companyId: companies.id,
   company: companies.name,
   ats: companies.ats,
   title: jobs.title,
@@ -74,6 +80,27 @@ const SEEDABLE_ATS = ["greenhouse", "lever", "ashby"] as const;
  * thin callers. Outside systems are reached only through the injected ports.
  */
 export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4 }: CrmDeps) {
+  function readSetting<T>(key: string, fallback: T): T {
+    const row = db
+      .select({ value: settings.value })
+      .from(settings)
+      .where(and(eq(settings.userId, userId), eq(settings.key, key)))
+      .get();
+    return row ? (JSON.parse(row.value) as T) : fallback;
+  }
+
+  function writeSetting(key: string, value: unknown): void {
+    const json = JSON.stringify(value);
+    db.insert(settings)
+      .values({ userId, key, value: json })
+      .onConflictDoUpdate({ target: [settings.userId, settings.key], set: { value: json } })
+      .run();
+  }
+
+  function staffingAgencyBlocklist(): string[] {
+    return readSetting<string[]>(STAFFING_AGENCY_BLOCKLIST, []);
+  }
+
   async function syncCompany(company: Company): Promise<BoardSyncResult> {
     const result = { company: company.name, ats: company.ats, slug: company.slug };
     const client = atsClients[company.ats]!;
@@ -122,14 +149,18 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
       return { inserted: inserted.length };
     },
 
-    /** Fetches every active, unblocked board with a known ATS client and upserts passing Jobs. */
+    /**
+     * Fetches every active, unblocked board with a known ATS client and upserts passing Jobs.
+     * Companies named on the staffing-agency blocklist are skipped.
+     */
     async sync(): Promise<SyncReport> {
+      const agencies = new Set(staffingAgencyBlocklist().map(normalizeCompanyName));
       const targets = db
         .select()
         .from(companies)
         .where(and(eq(companies.userId, userId), eq(companies.active, true), eq(companies.blocked, false)))
         .all()
-        .filter((c) => atsClients[c.ats]);
+        .filter((c) => atsClients[c.ats] && !agencies.has(normalizeCompanyName(c.name)));
       const boards = await mapWithConcurrency(targets, concurrency, syncCompany);
       return { boards };
     },
@@ -150,13 +181,46 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
       return row ?? null;
     },
 
+    /** Hides a Job from the Feed for good; re-syncs never resurface it. */
+    async dismissJob(id: number): Promise<void> {
+      db.update(jobs)
+        .set({ triage: "dismissed" })
+        .where(and(eq(jobs.userId, userId), eq(jobs.id, id)))
+        .run();
+    },
+
+    /** Hides every Job from this Company and stops polling its board. */
+    async blockCompany(companyId: number): Promise<void> {
+      db.update(companies)
+        .set({ blocked: true })
+        .where(and(eq(companies.userId, userId), eq(companies.id, companyId)))
+        .run();
+    },
+
+    /** Company names treated as staffing agencies; sync skips them. */
+    async getStaffingAgencyBlocklist(): Promise<string[]> {
+      return staffingAgencyBlocklist();
+    },
+
+    async setStaffingAgencyBlocklist(names: string[]): Promise<void> {
+      const cleaned = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
+      writeSetting(STAFFING_AGENCY_BLOCKLIST, cleaned);
+    },
+
     /** Open Jobs for the Feed, newest first. */
     async listFeed(): Promise<FeedJob[]> {
       return db
         .select(feedColumns)
         .from(jobs)
         .innerJoin(companies, eq(jobs.companyId, companies.id))
-        .where(and(eq(jobs.userId, userId), eq(jobs.state, "open")))
+        .where(
+          and(
+            eq(jobs.userId, userId),
+            eq(jobs.state, "open"),
+            ne(jobs.triage, "dismissed"),
+            eq(companies.blocked, false),
+          ),
+        )
         .orderBy(desc(jobs.postedAt), desc(jobs.id))
         .all();
     },

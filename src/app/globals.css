@@ -226,3 +226,28 @@ a {
   font-size: 28px;
   font-weight: 600;
 }
+
+/* Triage (Feed card actions, Settings) */
+
+.textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: var(--space-3);
+  font: 400 15px/1.5 var(--font-sans);
+  color: var(--text);
+  resize: vertical;
+}
+
+.textarea:focus {
+  outline: 0;
+  border-color: rgba(28, 28, 28, 0.24);
+}
+
+.triage-actions {
+  display: inline-flex;
+  gap: var(--space-2);
+  margin: 0;
+}
