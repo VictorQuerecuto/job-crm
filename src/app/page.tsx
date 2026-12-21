@@ -2,6 +2,7 @@ import { ArrowUpRight, Plus } from "lucide-react";
 import type { FeedJob } from "@/core/crm";
 import { getCrm } from "@/server/crm";
 import { Card, MetaLabel, PillLink, StatusPill } from "@/ui";
+import { TriageButtons } from "./triage-buttons";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,7 @@ export default async function FeedPage() {
         </div>
         <h1 className="page-title">Open roles</h1>
         <p className="page-subtitle">Engineering jobs from the boards you follow, refreshed on every sync.</p>
+        <PillLink href="/settings">Settings</PillLink>
       </header>
 
       <div className="stack">
@@ -62,9 +64,12 @@ function JobCard({ job }: { job: FeedJob }) {
       <h3 className="job-card__title">{job.title}</h3>
       <div className="row spread">
         <MetaLabel items={[job.ats, job.location, job.postedAt && `Posted ${relativeDays(job.postedAt)}`]} />
-        <PillLink href={job.url}>
-          View posting <ArrowUpRight size={14} strokeWidth={1.5} />
-        </PillLink>
+        <div className="row">
+          <TriageButtons job={job} />
+          <PillLink href={job.url}>
+            View posting <ArrowUpRight size={14} strokeWidth={1.5} />
+          </PillLink>
+        </div>
       </div>
     </Card>
   );

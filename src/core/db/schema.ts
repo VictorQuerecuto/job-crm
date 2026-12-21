@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 /**
  * Kept Postgres-compatible: plain text/integer columns, timestamps as
@@ -53,6 +53,17 @@ export const jobs = sqliteTable(
     uniqueIndex("jobs_company_ats_job_id").on(t.companyId, t.atsJobId),
     index("jobs_user_state").on(t.userId, t.state),
   ],
+);
+
+/** Per-user key/value Settings; `value` is JSON text. */
+export const settings = sqliteTable(
+  "settings",
+  {
+    userId: text("user_id").notNull(),
+    key: text("key").notNull(),
+    value: text("value").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.key] })],
 );
 
 export type Company = typeof companies.$inferSelect;
