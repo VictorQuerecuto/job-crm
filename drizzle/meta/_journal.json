@@ -29,6 +29,13 @@
       "when": 1797892404054,
       "tag": "0003_applications",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797892473960,
+      "tag": "0004_feed_views",
+      "breakpoints": true
     }
   ]
 }
