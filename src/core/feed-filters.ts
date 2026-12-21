@@ -1,0 +1,99 @@
+/**
+ * Feed filters: the hard filters a user applies on top of the stored Jobs.
+ * Every field is optional; an empty/absent field doesn't narrow anything.
+ */
+
+export const FEED_LOCATIONS = ["remote-us", "orlando", "florida"] as const;
+export type FeedLocation = (typeof FEED_LOCATIONS)[number];
+
+export const FEED_LOCATION_LABELS: Record<FeedLocation, string> = {
+  "remote-us": "Remote-US",
+  orlando: "Orlando",
+  florida: "Florida",
+};
+
+export interface FeedFilters {
+  /** Keep jobs whose title contains any of these (case-insensitive). */
+  include?: string[];
+  /** Drop jobs whose title contains any of these (case-insensitive). */
+  exclude?: string[];
+  /** Keep jobs in any of these locations. */
+  locations?: FeedLocation[];
+  /** Keep jobs posted within this many days of now (first seen, if the ATS gave no posted date). */
+  postedWithinDays?: number;
+}
+
+interface FilterableJob {
+  title: string;
+  location: string;
+  remote: boolean;
+  postedAt: Date | null;
+  firstSeenAt: Date;
+}
+
+/**
+ * Stored Jobs already passed the loose filter (US, Remote-US or Florida), so a
+ * remote Job here is a Remote-US Job.
+ */
+const LOCATION_MATCHERS: Record<FeedLocation, (job: FilterableJob) => boolean> = {
+  "remote-us": (job) => job.remote,
+  orlando: (job) => /\borlando\b/i.test(job.location),
+  florida: (job) => /\bflorida\b|,\s*FL\b/i.test(job.location),
+};
+
+const DAY_MS = 86_400_000;
+
+export function matchesFeedFilters(job: FilterableJob, filters: FeedFilters, now: Date): boolean {
+  const title = job.title.toLowerCase();
+  const include = clean(filters.include);
+  if (include.length > 0 && !include.some((k) => title.includes(k))) return false;
+  if (clean(filters.exclude).some((k) => title.includes(k))) return false;
+  const locations = filters.locations ?? [];
+  if (locations.length > 0 && !locations.some((l) => LOCATION_MATCHERS[l]?.(job))) return false;
+  if (filters.postedWithinDays != null && filters.postedWithinDays > 0) {
+    const posted = (job.postedAt ?? job.firstSeenAt).getTime();
+    if (posted < now.getTime() - filters.postedWithinDays * DAY_MS) return false;
+  }
+  return true;
+}
+
+function clean(keywords: string[] | undefined): string[] {
+  return (keywords ?? []).map((k) => k.trim().toLowerCase()).filter(Boolean);
+}
+
+/** Feed filters as URL search params: `q` include, `not` exclude (comma-separated), `loc` (repeated), `days`. */
+export type FeedQuery = Record<string, string | string[] | undefined>;
+
+export function feedFiltersFromQuery(query: FeedQuery): FeedFilters {
+  const filters: FeedFilters = {};
+  const include = splitKeywords(first(query.q));
+  if (include.length) filters.include = include;
+  const exclude = splitKeywords(first(query.not));
+  if (exclude.length) filters.exclude = exclude;
+  const locations = all(query.loc).filter((l): l is FeedLocation => (FEED_LOCATIONS as readonly string[]).includes(l));
+  if (locations.length) filters.locations = locations;
+  const days = Number.parseInt(first(query.days) ?? "", 10);
+  if (Number.isFinite(days) && days > 0) filters.postedWithinDays = days;
+  return filters;
+}
+
+export function feedFiltersToQuery(filters: FeedFilters): string {
+  const params = new URLSearchParams();
+  if (filters.include?.length) params.set("q", filters.include.join(","));
+  if (filters.exclude?.length) params.set("not", filters.exclude.join(","));
+  for (const l of filters.locations ?? []) params.append("loc", l);
+  if (filters.postedWithinDays) params.set("days", String(filters.postedWithinDays));
+  return params.toString();
+}
+
+function splitKeywords(value: string | undefined): string[] {
+  return (value ?? "").split(",").map((k) => k.trim()).filter(Boolean);
+}
+
+function first(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function all(value: string | string[] | undefined): string[] {
+  return value === undefined ? [] : Array.isArray(value) ? value : [value];
+}

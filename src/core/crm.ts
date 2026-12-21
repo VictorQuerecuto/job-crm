@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, ne, notInArray, sql } from "drizzle-orm";
 import { atsClients } from "./ats";
 import type { Db } from "./db/client";
-import { applications, companies, jobs, settings, statusChanges, type Company } from "./db/schema";
+import { applications, companies, feedVisits, jobs, savedViews, settings, statusChanges, type Company } from "./db/schema";
+import { type FeedFilters, matchesFeedFilters } from "./feed-filters";
 import { passesLooseFilter } from "./loose-filter";
 import type { Ports } from "./ports";
 import { APPLICATION_STATUSES, canTransition, type ApplicationStatus } from "./status";
@@ -31,9 +32,17 @@ export interface FeedJob {
   url: string;
   postedAt: Date | null;
   firstSeenAt: Date;
+  /** First seen after the user's last Feed visit (or the Feed was never visited). */
+  isNew: boolean;
 }
 
-export interface JobDetail extends FeedJob {
+export interface SavedView {
+  id: number;
+  name: string;
+  filters: FeedFilters;
+}
+
+export interface JobDetail extends Omit<FeedJob, "isNew"> {
   description: string;
   lastSeenAt: Date;
   state: "open" | "closed";
@@ -238,6 +247,12 @@ export function createCrm({
   function findApplication(id: number): ApplicationSummary | null {
     return applicationSummaries().where(and(eq(applications.userId, userId), eq(applications.id, id))).get() ?? null;
   }
+  const toSavedView = (row: { id: number; name: string; filters: string }): SavedView => ({
+    id: row.id,
+    name: row.name,
+    filters: JSON.parse(row.filters) as FeedFilters,
+  });
+  const viewColumns = { id: savedViews.id, name: savedViews.name, filters: savedViews.filters };
 
   return {
     /** Inserts seed Companies; already-known (ats, slug) pairs are left untouched. */
@@ -421,9 +436,9 @@ export function createCrm({
       writeSetting(STAFFING_AGENCY_BLOCKLIST, cleaned);
     },
 
-    /** Open Jobs for the Feed, newest first. */
-    async listFeed(): Promise<FeedJob[]> {
-      return db
+    /** Open Jobs for the Feed matching `filters`, newest first. */
+    async listFeed(filters: FeedFilters = {}): Promise<FeedJob[]> {
+      const rows = db
         .select(feedColumns)
         .from(jobs)
         .innerJoin(companies, eq(jobs.companyId, companies.id))
@@ -437,6 +452,60 @@ export function createCrm({
         )
         .orderBy(desc(jobs.postedAt), desc(jobs.id))
         .all();
+      const now = ports.clock.now();
+      const lastVisit = db
+        .select({ at: feedVisits.lastVisitAt })
+        .from(feedVisits)
+        .where(eq(feedVisits.userId, userId))
+        .get()?.at;
+      return rows
+        .filter((job) => matchesFeedFilters(job, filters, now))
+        .map((job) => ({ ...job, isNew: !lastVisit || job.firstSeenAt > lastVisit }));
+    },
+
+    /** Records a Feed visit now; Jobs first seen up to now stop being marked new. */
+    async recordFeedVisit(): Promise<void> {
+      const now = ports.clock.now();
+      db.insert(feedVisits)
+        .values({ userId, lastVisitAt: now })
+        .onConflictDoUpdate({ target: feedVisits.userId, set: { lastVisitAt: now } })
+        .run();
+    },
+
+    /** Saves `filters` as a named SavedView; saving under an existing name replaces its filters. */
+    async saveView(name: string, filters: FeedFilters): Promise<SavedView> {
+      const json = JSON.stringify(filters);
+      const row = db
+        .insert(savedViews)
+        .values({ userId, name: name.trim(), filters: json, createdAt: ports.clock.now() })
+        .onConflictDoUpdate({ target: [savedViews.userId, savedViews.name], set: { filters: json } })
+        .returning(viewColumns)
+        .get();
+      return toSavedView(row);
+    },
+
+    /** This user's SavedViews, by name. */
+    async listViews(): Promise<SavedView[]> {
+      return db
+        .select(viewColumns)
+        .from(savedViews)
+        .where(eq(savedViews.userId, userId))
+        .orderBy(asc(savedViews.name))
+        .all()
+        .map(toSavedView);
+    },
+
+    async getView(id: number): Promise<SavedView | null> {
+      const row = db
+        .select(viewColumns)
+        .from(savedViews)
+        .where(and(eq(savedViews.userId, userId), eq(savedViews.id, id)))
+        .get();
+      return row ? toSavedView(row) : null;
+    },
+
+    async deleteView(id: number): Promise<void> {
+      db.delete(savedViews).where(and(eq(savedViews.userId, userId), eq(savedViews.id, id))).run();
     },
   };
 }
