@@ -2,7 +2,7 @@ import { getCrm } from "@/server/crm";
 import { Card, MetaLabel, PillButton, PillLink } from "@/ui";
 import { saveStaffingAgencyBlocklistAction } from "../triage-actions";
 import { saveNotificationSettingsAction } from "../schedule-actions";
-import { saveFitSettings } from "./actions";
+import { saveFitSettings, saveLooseFilterConfig } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +11,7 @@ export default async function SettingsPage() {
   const agencies = await crm.getStaffingAgencyBlocklist();
   const fit = await crm.getFitSettings();
   const notifications = await crm.getNotificationSettings();
+  const looseFilter = await crm.getLooseFilterConfig();
   return (
     <main className="page">
       <header className="page-header">
@@ -56,11 +57,39 @@ export default async function SettingsPage() {
           </form>
         </Card>
         <Card as="section">
+          <form action={saveLooseFilterConfig} className="stack">
+            <div>
+              <h2>Loose filter</h2>
+              <p className="page-subtitle">
+                Decides which fetched jobs sync stores at all. A title must contain one of the include words and none of
+                the exclude words (whole words, any case). Locations must be in the US: state names and codes, major US
+                cities and &ldquo;United States&rdquo; count; add other places below. Changes apply from the next sync.
+              </p>
+            </div>
+            <label className="field">
+              <span className="field__label">Title must include · one per line</span>
+              <textarea name="titleInclude" rows={8} defaultValue={looseFilter.titleInclude.join("\n")} />
+            </label>
+            <label className="field">
+              <span className="field__label">Title must not include · one per line</span>
+              <textarea name="titleExclude" rows={4} defaultValue={looseFilter.titleExclude.join("\n")} />
+            </label>
+            <label className="field">
+              <span className="field__label">Extra US locations · one per line</span>
+              <textarea name="extraLocations" rows={3} defaultValue={looseFilter.extraLocations.join("\n")} placeholder="San Juan" />
+            </label>
+            <div className="row">
+              <PillButton type="submit">Save loose filter</PillButton>
+            </div>
+          </form>
+        </Card>
+        <Card as="section">
           <form action={saveStaffingAgencyBlocklistAction} className="stack">
             <div>
               <h2>Staffing-agency blocklist</h2>
               <p className="page-subtitle">
-                One company name per line. Sync skips these boards. Matching ignores case.
+                One company name per line. Sync skips these boards. Matching ignores case. A list of well-known agencies
+                ships by default.
               </p>
             </div>
             <textarea
