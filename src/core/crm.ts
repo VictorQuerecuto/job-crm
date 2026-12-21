@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, notInArray } from "drizzle-orm";
 import { atsClients } from "./ats";
 import type { Db } from "./db/client";
 import { companies, jobs, type Company } from "./db/schema";
@@ -101,6 +101,13 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
           .onConflictDoUpdate({ target: [jobs.companyId, jobs.atsJobId], set: fields })
           .run();
       }
+      // Anything the board no longer lists has been taken down. Only a successful
+      // fetch reaches here, so a failing board never closes Jobs.
+      const listed = fetched.jobs.map((j) => j.atsJobId);
+      tx.update(jobs)
+        .set({ state: "closed" })
+        .where(and(eq(jobs.companyId, company.id), eq(jobs.state, "open"), notInArray(jobs.atsJobId, listed)))
+        .run();
       tx.update(companies)
         .set({ lastPolledAt: now, lastLiveAt: now })
         .where(eq(companies.id, company.id))
