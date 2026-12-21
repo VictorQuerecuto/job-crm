@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, ne, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, notInArray, sql } from "drizzle-orm";
 import { atsClients } from "./ats";
 import { mapWithConcurrency } from "./concurrency";
 import type { Db } from "./db/client";
@@ -13,7 +13,7 @@ import { cleanTerms, DEFAULT_LOOSE_FILTER, type LooseFilterConfig, passesLooseFi
 import { buildTailoringPrompt, isResumeFileFor } from "./tailoring";
 import { createNotesAndContacts, type ContactEntry, type FollowUp, type NoteEntry } from "./notes-contacts";
 import type { Ports, TailoringRequest, TailoringResult } from "./ports";
-import { APPLICATION_STATUSES, canTransition, type ApplicationStatus } from "./status";
+import { APPLICATION_STATUSES, canChangeStatus, canTransition, type ApplicationStatus } from "./status";
 
 /** v1 is single-user; every user-owned row is written with this id. */
 export const DEFAULT_USER_ID = "local";
@@ -398,7 +398,8 @@ export function createCrm({
         and(
           eq(jobs.userId, userId),
           eq(jobs.state, "open"),
-          ne(jobs.triage, "dismissed"),
+          // Saved Jobs (imported ones included) live on the board, not in the Feed.
+          notInArray(jobs.triage, ["dismissed", "saved"]),
           eq(companies.blocked, false),
         ),
       )
@@ -441,12 +442,34 @@ export function createCrm({
   });
   const viewColumns = { id: savedViews.id, name: savedViews.name, filters: savedViews.filters };
 
-  function moveStatus(applicationId: number, from: ApplicationStatus, to: ApplicationStatus, set: Partial<typeof applications.$inferInsert> = {}) {
+  function requireApplication(id: number): ApplicationSummary {
+    const application = findApplication(id);
+    if (!application) throw new Error(`Application ${id} not found`);
+    return application;
+  }
+
+  /**
+   * The one place an Application's status changes: checks `allowed` (the status
+   * machine by default), logs the StatusChange at the Clock time and, on any
+   * move to Applied, sets applied-at. Throws InvalidTransitionError if not allowed.
+   */
+  function transition(
+    applicationId: number,
+    to: ApplicationStatus,
+    set: Partial<typeof applications.$inferInsert> = {},
+    allowed: (from: ApplicationStatus, to: ApplicationStatus) => boolean = canTransition,
+  ): ApplicationSummary {
+    const { status: from } = requireApplication(applicationId);
+    if (!allowed(from, to)) throw new InvalidTransitionError(from, to);
     const now = ports.clock.now();
     db.transaction((tx) => {
-      tx.update(applications).set({ ...set, status: to, updatedAt: now }).where(eq(applications.id, applicationId)).run();
+      tx.update(applications)
+        .set({ ...set, ...(to === "Applied" ? { appliedAt: now } : {}), status: to, updatedAt: now })
+        .where(eq(applications.id, applicationId))
+        .run();
       tx.insert(statusChanges).values({ userId, applicationId, from, to, at: now }).run();
     });
+    return findApplication(applicationId)!;
   }
 
   function tailoringRequest(applicationId: number): TailoringRequest {
@@ -495,14 +518,15 @@ export function createCrm({
     } catch (error) {
       result = { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
-    moveStatus(
-      applicationId,
-      "Tailoring",
-      "Saved",
-      result.ok
-        ? { resumePdfPath: result.pdfPath, tailoringGaps: JSON.stringify(result.gaps), tailoringError: null }
-        : { tailoringError: result.error || "Tailoring failed" },
-    );
+    const outcome = result.ok
+      ? { resumePdfPath: result.pdfPath, tailoringGaps: JSON.stringify(result.gaps), tailoringError: null }
+      : { tailoringError: result.error || "Tailoring failed" };
+    if (requireApplication(applicationId).status === "Tailoring") {
+      transition(applicationId, "Saved", outcome);
+    } else {
+      // The user moved it on while the provider ran; keep their status, still record the outcome.
+      db.update(applications).set({ ...outcome, updatedAt: ports.clock.now() }).where(eq(applications.id, applicationId)).run();
+    }
     return (await getApplication(applicationId))!;
   }
 
@@ -715,19 +739,12 @@ export function createCrm({
     },
 
     /**
-     * Moves an Application to `to` and logs the StatusChange at the Clock time.
-     * Throws InvalidTransitionError if the status machine forbids the move.
+     * The status form: moves an Application to `to` and logs the StatusChange at the
+     * Clock time. Never enters Tailoring (only startTailoring does). Throws
+     * InvalidTransitionError if the move isn't allowed.
      */
     async changeStatus(applicationId: number, to: ApplicationStatus): Promise<ApplicationSummary> {
-      const current = findApplication(applicationId);
-      if (!current) throw new Error(`Application ${applicationId} not found`);
-      if (!canTransition(current.status, to)) throw new InvalidTransitionError(current.status, to);
-      const now = ports.clock.now();
-      db.transaction((tx) => {
-        tx.update(applications).set({ status: to, updatedAt: now }).where(eq(applications.id, applicationId)).run();
-        tx.insert(statusChanges).values({ userId, applicationId, from: current.status, to, at: now }).run();
-      });
-      return findApplication(applicationId)!;
+      return transition(applicationId, to, {}, canChangeStatus);
     },
 
     /** One Application with its status history, or null if it isn't this user's. */
@@ -735,7 +752,7 @@ export function createCrm({
 
     /** Manual bridge: the prompt to paste into Claude Code when a tailoring run fails. */
     async manualTailoringPrompt(applicationId: number): Promise<string> {
-      if (!findApplication(applicationId)) throw new Error(`Application ${applicationId} not found`);
+      requireApplication(applicationId);
       return buildTailoringPrompt(tailoringRequest(applicationId), { resumesDir });
     },
 
@@ -746,8 +763,8 @@ export function createCrm({
      * bridge is open, so finding nothing is a normal outcome.
      */
     async linkResumeFromFolder(applicationId: number): Promise<ResumeLinkResult> {
-      const application = await getApplication(applicationId);
-      if (!application) throw new Error(`Application ${applicationId} not found`);
+      requireApplication(applicationId);
+      const application = (await getApplication(applicationId))!;
       const since = [...application.history].reverse().find((h) => h.to === "Tailoring")?.at ?? application.history[0].at;
       let files: string[];
       try {
@@ -782,12 +799,9 @@ export function createCrm({
      * Throws InvalidTransitionError unless the Application is in Saved.
      */
     async startTailoring(applicationId: number): Promise<TailoringStarted> {
-      const current = findApplication(applicationId);
-      if (!current) throw new Error(`Application ${applicationId} not found`);
-      if (current.status !== "Saved") throw new InvalidTransitionError(current.status, "Tailoring");
-      moveStatus(applicationId, "Saved", "Tailoring", { tailoringError: null });
+      const application = transition(applicationId, "Tailoring", { tailoringError: null }, (from) => from === "Saved");
       const run = Promise.resolve().then(() => ports.tailoring.tailor(tailoringRequest(applicationId)));
-      return { application: findApplication(applicationId)!, finished: finishTailoring(applicationId, run) };
+      return { application, finished: finishTailoring(applicationId, run) };
     },
 
     /**
@@ -796,9 +810,10 @@ export function createCrm({
      * once the user confirms with confirmSubmitted().
      */
     async apply(applicationId: number): Promise<ApplicationDetail> {
-      const application = await getApplication(applicationId);
-      if (!application) throw new Error(`Application ${applicationId} not found`);
-      await ports.fs.openUrl(tailoringRequest(applicationId).url);
+      requireApplication(applicationId);
+      const application = (await getApplication(applicationId))!;
+      // Imported Applications have no posting URL; there is nothing to open.
+      if (application.url.trim()) await ports.fs.openUrl(application.url);
       if (application.resumePdfPath) await ports.fs.reveal(application.resumePdfPath);
       return application;
     },
@@ -809,10 +824,7 @@ export function createCrm({
      * Throws InvalidTransitionError if the status machine forbids Applied.
      */
     async confirmSubmitted(applicationId: number): Promise<ApplicationDetail> {
-      const current = findApplication(applicationId);
-      if (!current) throw new Error(`Application ${applicationId} not found`);
-      if (!canTransition(current.status, "Applied")) throw new InvalidTransitionError(current.status, "Applied");
-      moveStatus(applicationId, current.status, "Applied", { appliedAt: ports.clock.now() });
+      transition(applicationId, "Applied");
       return (await getApplication(applicationId))!;
     },
 

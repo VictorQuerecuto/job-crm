@@ -207,9 +207,11 @@ function JobCard({ job }: { job: FeedJob }) {
         <MetaLabel items={[job.ats, job.location, job.postedAt && `Posted ${relativeDays(job.postedAt)}`]} />
         <div className="row">
           <TriageButtons job={job} />
-          <PillLink href={job.url}>
-            View posting <ArrowUpRight size={14} strokeWidth={1.5} />
-          </PillLink>
+          {job.url && (
+            <PillLink href={job.url}>
+              View posting <ArrowUpRight size={14} strokeWidth={1.5} />
+            </PillLink>
+          )}
           <SaveJobButton jobId={job.id} />
         </div>
       </div>

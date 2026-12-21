@@ -35,7 +35,7 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
               closed ? `Last listed ${formatDate(job.lastSeenAt)}` : `Last seen ${formatDate(job.lastSeenAt)}`,
             ]}
           />
-          {!closed && (
+          {!closed && job.url && (
             <PillLink href={job.url}>
               View posting <ArrowUpRight size={14} strokeWidth={1.5} />
             </PillLink>

@@ -68,8 +68,16 @@ export class FakeTailoringProvider implements TailoringProvider {
   result: TailoringResult = { ok: true, pdfPath: "/resumes/fake.pdf", gaps: [] };
   /** When set, tailor() rejects with this instead of returning `result` (e.g. `claude` not installed). */
   throws?: Error;
+  private held: Promise<void> | null = null;
+  /** Makes later tailor() calls wait until the returned release function is called (a run still in progress). */
+  hold(): () => void {
+    let release!: () => void;
+    this.held = new Promise<void>((r) => (release = r));
+    return release;
+  }
   async tailor(request: TailoringRequest): Promise<TailoringResult> {
     this.requests.push(request);
+    if (this.held) await this.held;
     if (this.throws) throw this.throws;
     return this.result;
   }
