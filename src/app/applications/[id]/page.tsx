@@ -1,8 +1,9 @@
 import { ArrowUpRight, Check, MessageSquareText, X } from "lucide-react";
 import { notFound } from "next/navigation";
-import { isTerminal } from "@/core/status";
+import { canTransition, isTerminal } from "@/core/status";
 import { getCrm } from "@/server/crm";
 import { Card, MetaLabel, PillButton, PillLink, StatusPill } from "@/ui";
+import { ApplyButton } from "../apply/apply-button";
 import { addNote, createAndLinkContact, linkContact, setFollowUp, unlinkContact } from "../crm-actions";
 import { FollowUpPill } from "../follow-up-pill";
 import { StatusForm } from "../status-form";
@@ -48,9 +49,14 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
         <Card>
           <div className="row spread">
             <StatusForm applicationId={application.id} status={status} />
-            <PillLink href={application.url}>
-              View posting <ArrowUpRight size={14} strokeWidth={1.5} />
-            </PillLink>
+            <div className="row">
+              {canTransition(status, "Applied") && status !== "Tailoring" && (
+                <ApplyButton applicationId={application.id} hasResume={application.resumePdfPath !== null} />
+              )}
+              <PillLink href={application.url}>
+                View posting <ArrowUpRight size={14} strokeWidth={1.5} />
+              </PillLink>
+            </div>
           </div>
         </Card>
 

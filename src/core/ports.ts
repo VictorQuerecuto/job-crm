@@ -51,6 +51,10 @@ export interface FileSystem {
   /** Byte-for-byte copy, creating the destination's folder if needed. */
   copy(from: string, to: string): Promise<void>;
   remove(path: string): Promise<void>;
+  /** Opens a URL in the default browser. */
+  openUrl(url: string): Promise<void>;
+  /** Shows a file selected in Finder. */
+  reveal(path: string): Promise<void>;
 }
 
 export interface Ports {
