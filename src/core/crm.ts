@@ -2,6 +2,7 @@ import { and, asc, desc, eq, ne, notInArray, sql } from "drizzle-orm";
 import { atsClients } from "./ats";
 import type { Db } from "./db/client";
 import { applications, companies, jobs, settings, statusChanges, type Company } from "./db/schema";
+import { importResumes, type ImportReport } from "./import-resumes";
 import { passesLooseFilter } from "./loose-filter";
 import type { Ports } from "./ports";
 import { APPLICATION_STATUSES, canTransition, type ApplicationStatus } from "./status";
@@ -87,6 +88,10 @@ export interface StatusHistoryEntry {
 }
 
 export interface ApplicationDetail extends ApplicationSummary {
+  /** When the Application moved to Applied; null until then. */
+  appliedAt: Date | null;
+  /** The tailored resume PDF sent with this Application, if any. */
+  resumePdfPath: string | null;
   /** Every StatusChange, oldest first. The first entry (from null) is the save. */
   history: StatusHistoryEntry[];
 }
@@ -315,6 +320,14 @@ export function createCrm({
       });
     },
 
+    /**
+     * One-time import of past tailored resume PDFs from `dir`. See import-resumes.ts.
+     * Safe to re-run: files already imported are left alone.
+     */
+    async importResumes(dir: string): Promise<ImportReport> {
+      return importResumes({ db, ports, userId }, dir);
+    },
+
     /** One Job with its full saved description, or null if it isn't this user's. */
     async getJob(id: number): Promise<JobDetail | null> {
       const row = db
@@ -374,13 +387,18 @@ export function createCrm({
     async getApplication(id: number): Promise<ApplicationDetail | null> {
       const summary = findApplication(id);
       if (!summary) return null;
+      const extra = db
+        .select({ appliedAt: applications.appliedAt, resumePdfPath: applications.resumePdfPath })
+        .from(applications)
+        .where(eq(applications.id, id))
+        .get()!;
       const history = db
         .select({ from: statusChanges.from, to: statusChanges.to, at: statusChanges.at })
         .from(statusChanges)
         .where(eq(statusChanges.applicationId, id))
         .orderBy(asc(statusChanges.at), asc(statusChanges.id))
         .all();
-      return { ...summary, history };
+      return { ...summary, ...extra, history };
     },
 
     /** Applications grouped into one column per status, in status-machine order; most recently changed first. */
@@ -444,7 +462,7 @@ export function createCrm({
 export type Crm = ReturnType<typeof createCrm>;
 
 /** Manual Companies are keyed by a normalised name so "Bigcorp" and "bigcorp " share one. */
-function manualSlug(name: string): string {
+export function manualSlug(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || name.toLowerCase();
 }
 
