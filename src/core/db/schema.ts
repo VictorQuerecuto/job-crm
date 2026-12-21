@@ -128,3 +128,51 @@ export const feedVisits = sqliteTable("feed_visits", {
   userId: text("user_id").primaryKey(),
   lastVisitAt: timestamp("last_visit_at").notNull(),
 });
+
+/** A timestamped note on an Application; an Application's notes form its timeline. */
+export const notes = sqliteTable(
+  "notes",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: text("user_id").notNull(),
+    applicationId: integer("application_id")
+      .notNull()
+      .references(() => applications.id),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [index("notes_application").on(t.applicationId)],
+);
+
+/** A person met along the way. `company` is free text: a Contact may work somewhere with no board. */
+export const contacts = sqliteTable(
+  "contacts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: text("user_id").notNull(),
+    name: text("name").notNull(),
+    role: text("role"),
+    email: text("email"),
+    linkedin: text("linkedin"),
+    company: text("company"),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [index("contacts_user").on(t.userId)],
+);
+
+/** Many-to-many link between Applications and Contacts. */
+export const applicationContacts = sqliteTable(
+  "application_contacts",
+  {
+    applicationId: integer("application_id")
+      .notNull()
+      .references(() => applications.id),
+    contactId: integer("contact_id")
+      .notNull()
+      .references(() => contacts.id),
+  },
+  (t) => [primaryKey({ columns: [t.applicationId, t.contactId] }), index("application_contacts_contact").on(t.contactId)],
+);
+
+export type Note = typeof notes.$inferSelect;
+export type Contact = typeof contacts.$inferSelect;

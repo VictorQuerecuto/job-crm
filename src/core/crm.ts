@@ -5,7 +5,9 @@ import type { Db } from "./db/client";
 import { applications, companies, feedVisits, jobs, savedViews, settings, statusChanges, type Company } from "./db/schema";
 import { type FeedFilters, feedFiltersToQuery, matchesFeedFilters } from "./feed-filters";
 import { combineKeywords, fitScore, profileKeywords, type Keyword } from "./fit-score";
+import { importResumes, type ImportReport } from "./import-resumes";
 import { passesLooseFilter } from "./loose-filter";
+import { createNotesAndContacts, type ContactEntry, type FollowUp, type NoteEntry } from "./notes-contacts";
 import type { Ports } from "./ports";
 import { APPLICATION_STATUSES, canTransition, type ApplicationStatus } from "./status";
 
@@ -113,7 +115,7 @@ export class InvalidTransitionError extends Error {
 }
 
 /** An Application as shown on a board card. */
-export interface ApplicationSummary {
+export interface ApplicationSummary extends FollowUp {
   id: number;
   jobId: number;
   status: ApplicationStatus;
@@ -133,8 +135,16 @@ export interface StatusHistoryEntry {
 }
 
 export interface ApplicationDetail extends ApplicationSummary {
+  /** When the Application moved to Applied; null until then. */
+  appliedAt: Date | null;
+  /** The tailored resume PDF sent with this Application, if any. */
+  resumePdfPath: string | null;
   /** Every StatusChange, oldest first. The first entry (from null) is the save. */
   history: StatusHistoryEntry[];
+  /** Notes on the timeline, oldest first. */
+  notes: NoteEntry[];
+  /** Linked Contacts, by name. */
+  contacts: ContactEntry[];
 }
 
 export interface BoardColumn {
@@ -189,6 +199,7 @@ const applicationColumns = {
   url: jobs.url,
   jobState: jobs.state,
   updatedAt: applications.updatedAt,
+  followUpOn: applications.followUpOn,
 };
 
 const SEEDABLE_ATS = ["greenhouse", "lever", "ashby"] as const;
@@ -354,6 +365,8 @@ export function createCrm({
       .map((job) => ({ ...job, isNew: !lastVisit || job.firstSeenAt > lastVisit }));
   }
 
+  const crmLayer = createNotesAndContacts({ db, ports, userId });
+
   function applicationSummaries() {
     return db
       .select(applicationColumns)
@@ -362,8 +375,13 @@ export function createCrm({
       .innerJoin(companies, eq(jobs.companyId, companies.id));
   }
 
+  function toSummary({ followUpOn, ...row }: Omit<ApplicationSummary, keyof FollowUp> & { followUpOn: Date | null }): ApplicationSummary {
+    return { ...row, ...crmLayer.followUp(followUpOn) };
+  }
+
   function findApplication(id: number): ApplicationSummary | null {
-    return applicationSummaries().where(and(eq(applications.userId, userId), eq(applications.id, id))).get() ?? null;
+    const row = applicationSummaries().where(and(eq(applications.userId, userId), eq(applications.id, id))).get();
+    return row ? toSummary(row) : null;
   }
   const toSavedView = (row: { id: number; name: string; filters: string }): SavedView => ({
     id: row.id,
@@ -373,6 +391,8 @@ export function createCrm({
   const viewColumns = { id: savedViews.id, name: savedViews.name, filters: savedViews.filters };
 
   return {
+    ...crmLayer.methods,
+
     /** Inserts seed Companies; already-known (ats, slug) pairs are left untouched. */
     async seedCompanies(rows: SeedCompany[]): Promise<{ inserted: number }> {
       const values = rows
@@ -515,6 +535,14 @@ export function createCrm({
       return added;
     },
 
+    /**
+     * One-time import of past tailored resume PDFs from `dir`. See import-resumes.ts.
+     * Safe to re-run: files already imported are left alone.
+     */
+    async importResumes(dir: string): Promise<ImportReport> {
+      return importResumes({ db, ports, userId }, dir);
+    },
+
     /** One Job with its full saved description, or null if it isn't this user's. */
     async getJob(id: number): Promise<JobDetail | null> {
       const row = db
@@ -574,13 +602,18 @@ export function createCrm({
     async getApplication(id: number): Promise<ApplicationDetail | null> {
       const summary = findApplication(id);
       if (!summary) return null;
+      const extra = db
+        .select({ appliedAt: applications.appliedAt, resumePdfPath: applications.resumePdfPath })
+        .from(applications)
+        .where(eq(applications.id, id))
+        .get()!;
       const history = db
         .select({ from: statusChanges.from, to: statusChanges.to, at: statusChanges.at })
         .from(statusChanges)
         .where(eq(statusChanges.applicationId, id))
         .orderBy(asc(statusChanges.at), asc(statusChanges.id))
         .all();
-      return { ...summary, history };
+      return { ...summary, ...extra, history, notes: crmLayer.notesFor(id), contacts: crmLayer.contactsFor(id) };
     },
 
     /** Applications grouped into one column per status, in status-machine order; most recently changed first. */
@@ -588,7 +621,8 @@ export function createCrm({
       const rows = applicationSummaries()
         .where(eq(applications.userId, userId))
         .orderBy(desc(applications.updatedAt), desc(applications.id))
-        .all();
+        .all()
+        .map(toSummary);
       return APPLICATION_STATUSES.map((status) => ({
         status,
         applications: rows.filter((r) => r.status === status),
@@ -676,7 +710,7 @@ export function createCrm({
 export type Crm = ReturnType<typeof createCrm>;
 
 /** Manual Companies are keyed by a normalised name so "Bigcorp" and "bigcorp " share one. */
-function manualSlug(name: string): string {
+export function manualSlug(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || name.toLowerCase();
 }
 
