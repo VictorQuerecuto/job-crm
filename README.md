@@ -34,9 +34,10 @@ npm run typecheck
 
 ## Layout
 
-- `src/core/` — the **CRM core**. All behaviour lives here (`createCrm` in `crm.ts`). It reaches outside systems only through the ports in `ports.ts` (HttpClient, Clock, Notifier, TailoringProvider, FileSystem) and takes the database as a connection.
+- `src/core/` — the **CRM core**. All behaviour lives here. `createCrm` in `crm.ts` composes cohesive modules (`companies`, `sync`, `fit`, `feed`, `applications`, `notes-contacts`, `tailor-and-apply`, `backup`), each built from one `CoreContext` (`db`, `ports`, `userId`). It reaches outside systems only through the ports in `ports.ts` (HttpClient, Clock, Notifier, TailoringProvider, FileSystem, DatabaseSnapshot) and takes the database as a connection; `src/server/database.ts` opens it.
   - `ats/` — one client per ATS, each normalizing its board into `NormalizedJob`; register new ones in `ats/index.ts`.
-  - `loose-filter.ts` — what gets stored at sync time.
+  - `loose-filter.ts` — what gets stored at sync time (US-location rules; title keywords and extra locations are a Setting, editable on `/settings`).
+  - `settings.ts` — typed key/value Settings.
   - `db/schema.ts` — Drizzle schema (Postgres-compatible; every user-owned row has `userId`). After editing it run `npm run db:generate`; migrations in `drizzle/` are applied on open.
 - `src/adapters/` — real port implementations. `src/server/crm.ts` is the composition root used by the app and scripts.
 - `src/test/` — `harness.ts` (`createTestCrm()`), port fakes, and replay fixtures recorded from real ATS responses.

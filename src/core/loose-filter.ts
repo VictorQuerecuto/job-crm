@@ -1,4 +1,5 @@
 import type { NormalizedJob } from "./ats/types";
+import type { Settings } from "./settings";
 
 /**
  * The loose filter decides which fetched Jobs get stored at all. It is
@@ -41,6 +42,11 @@ export const DEFAULT_LOOSE_FILTER: LooseFilterConfig = {
   titleExclude: ["recruiter", "recruiting", "recruitment", "assistant", "sales", "account executive"],
   extraLocations: [],
 };
+
+/** The loose-filter Setting, with defaults for anything never saved. */
+export function loadLooseFilterConfig(settings: Settings): LooseFilterConfig {
+  return { ...DEFAULT_LOOSE_FILTER, ...settings.read("looseFilter", {}) };
+}
 
 /** Trims, drops blanks and case-insensitive duplicates (keeping the first spelling). */
 export function cleanTerms(terms: string[]): string[] {

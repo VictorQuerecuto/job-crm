@@ -2,7 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { atsClients } from "./ats";
 import { boardKey, findBoardInHtml, nameFromSlug, parseBoardUrl, type BoardRef } from "./board-url";
 import { mapWithConcurrency } from "./concurrency";
-import type { Db } from "./db/client";
+import type { CoreContext } from "./context";
 import { companies, discoveryRuns, type Company } from "./db/schema";
 import type { HttpResponse, Ports } from "./ports";
 
@@ -50,12 +50,6 @@ export type AddCompanyResult =
   | { ok: true; created: boolean; company: Pick<Company, "id" | "ats" | "slug" | "name"> }
   | { ok: false; error: string };
 
-interface Context {
-  db: Db;
-  ports: Ports;
-  userId: string;
-}
-
 const DEFAULT_RETRY_DELAYS_MS = [5_000, 15_000, 30_000];
 const sleep = (ms: number) => (ms > 0 ? new Promise<void>((r) => setTimeout(r, ms)) : Promise.resolve());
 
@@ -65,7 +59,7 @@ const sleep = (ms: number) => (ms > 0 ? new Promise<void>((r) => setTimeout(r, m
  * commoncrawl Companies. An index is recorded as processed only once every
  * CDX page was read, so a partial run is picked up again next time.
  */
-export async function discoverCompanies(ctx: Context, opts: DiscoveryOptions = {}): Promise<DiscoveryReport> {
+export async function discoverCompanies(ctx: CoreContext, opts: DiscoveryOptions = {}): Promise<DiscoveryReport> {
   const { db, ports, userId } = ctx;
   const startedAt = ports.clock.now();
   const report: DiscoveryReport = {
@@ -171,7 +165,7 @@ export async function discoverCompanies(ctx: Context, opts: DiscoveryOptions = {
  * or API URL, or a company careers page that links or embeds a board), checks
  * the board is live and adds it as a manual Company.
  */
-export async function addCompanyFromUrl(ctx: Context, url: string): Promise<AddCompanyResult> {
+export async function addCompanyFromUrl(ctx: CoreContext, url: string): Promise<AddCompanyResult> {
   const { db, ports, userId } = ctx;
   let ref = parseBoardUrl(url);
   if (!ref) {
@@ -199,7 +193,7 @@ export async function addCompanyFromUrl(ctx: Context, url: string): Promise<AddC
   return { ok: true, created: true, company };
 }
 
-function lastProcessedIndex({ db, userId }: Context): string | null {
+function lastProcessedIndex({ db, userId }: CoreContext): string | null {
   return (
     db
       .select({ crawlId: discoveryRuns.crawlId })
