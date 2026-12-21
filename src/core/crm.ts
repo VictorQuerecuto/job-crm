@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { atsClients } from "./ats";
 import type { Db } from "./db/client";
-import { companies, jobs, type Company } from "./db/schema";
+import { companies, jobs, settings, type Company } from "./db/schema";
 import { combineKeywords, fitScore, profileKeywords } from "./fit-score";
 import { passesLooseFilter } from "./loose-filter";
 import type { Ports } from "./ports";
@@ -50,6 +50,16 @@ export interface SyncReport {
   boards: BoardSyncResult[];
 }
 
+/** Fit-score settings. */
+export interface FitSettings {
+  /** Master profile file; null means the default (the tailor-resume skill's master-profile.md). */
+  profilePath: string | null;
+  /** Extra keywords on top of those taken from the profile. */
+  keywords: string[];
+}
+
+const DEFAULT_FIT_SETTINGS: FitSettings = { profilePath: null, keywords: [] };
+
 export interface CrmDeps {
   db: Db;
   ports: Ports;
@@ -80,10 +90,23 @@ const SEEDABLE_ATS = ["greenhouse", "lever", "ashby"] as const;
  * thin callers. Outside systems are reached only through the injected ports.
  */
 export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4, defaultProfilePath }: CrmDeps) {
+  function loadFitSettings(): FitSettings {
+    const row = db
+      .select({ value: settings.value })
+      .from(settings)
+      .where(and(eq(settings.userId, userId), eq(settings.key, "fit")))
+      .get();
+    return row ? { ...DEFAULT_FIT_SETTINGS, ...(JSON.parse(row.value) as Partial<FitSettings>) } : DEFAULT_FIT_SETTINGS;
+  }
+
+  function profilePath(fit: FitSettings): string {
+    return fit.profilePath ?? defaultProfilePath;
+  }
+
   /** The master profile text, or null when the file can't be read. */
-  async function readProfile(): Promise<string | null> {
+  async function readProfile(fit: FitSettings): Promise<string | null> {
     try {
-      return await ports.fs.readText(defaultProfilePath);
+      return await ports.fs.readText(profilePath(fit));
     } catch {
       return null;
     }
@@ -91,8 +114,9 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
 
   /** Recomputes the fit score of every one of this user's Jobs. */
   async function rescoreAll(): Promise<void> {
-    const profile = await readProfile();
-    const keywords = combineKeywords(profile ? profileKeywords(profile) : [], []);
+    const fit = loadFitSettings();
+    const profile = await readProfile(fit);
+    const keywords = combineKeywords(profile ? profileKeywords(profile) : [], fit.keywords);
     const rows = db
       .select({ id: jobs.id, title: jobs.title, description: jobs.description })
       .from(jobs)
@@ -164,6 +188,28 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
       const boards = await mapWithConcurrency(targets, concurrency, syncCompany);
       await rescoreAll();
       return { boards };
+    },
+
+    async getFitSettings(): Promise<FitSettings> {
+      return loadFitSettings();
+    },
+
+    /** Saves fit-score settings and recomputes every Job's fit score. */
+    async updateFitSettings(changes: Partial<FitSettings>): Promise<FitSettings> {
+      const current = loadFitSettings();
+      const next: FitSettings = {
+        profilePath: changes.profilePath !== undefined ? changes.profilePath?.trim() || null : current.profilePath,
+        keywords: changes.keywords
+          ? [...new Set(changes.keywords.map((k) => k.trim()).filter(Boolean))]
+          : current.keywords,
+      };
+      const value = JSON.stringify(next);
+      db.insert(settings)
+        .values({ userId, key: "fit", value })
+        .onConflictDoUpdate({ target: [settings.userId, settings.key], set: { value } })
+        .run();
+      await rescoreAll();
+      return next;
     },
 
     /** One Job with its full saved description, or null if it isn't this user's. */

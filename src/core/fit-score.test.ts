@@ -89,4 +89,15 @@ describe("fit score", () => {
 
     expect(feed.map((j) => j.title)).toEqual([MATCHING.title, UNRELATED.title]);
   });
+
+  it("recomputes scores when the keyword list in Settings is edited", async () => {
+    const { crm } = await syncedCrm([MATCHING, UNRELATED]);
+    const before = scoresByTitle(await crm.listFeed());
+
+    await crm.updateFitSettings({ keywords: ["Swift", "SwiftUI", "iOS", "iPhone"] });
+
+    expect((await crm.getFitSettings()).keywords).toEqual(["Swift", "SwiftUI", "iOS", "iPhone"]);
+    const after = scoresByTitle(await crm.listFeed());
+    expect(after[UNRELATED.title]!).toBeGreaterThan(before[UNRELATED.title]!);
+  });
 });
