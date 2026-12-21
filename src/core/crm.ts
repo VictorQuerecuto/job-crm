@@ -3,7 +3,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { atsClients } from "./ats";
 import type { Db } from "./db/client";
 import { companies, jobs, settings, type Company } from "./db/schema";
-import { combineKeywords, fitScore, profileKeywords } from "./fit-score";
+import { combineKeywords, fitScore, profileKeywords, type Keyword } from "./fit-score";
 import { passesLooseFilter } from "./loose-filter";
 import type { Ports } from "./ports";
 
@@ -58,6 +58,11 @@ export interface FitSettings {
   /** Extra keywords on top of those taken from the profile. */
   keywords: string[];
 }
+
+/** The master profile as shown on the Profile page. */
+export type Profile =
+  | { ok: true; path: string; markdown: string; keywords: Keyword[] }
+  | { ok: false; path: string; error: string };
 
 const DEFAULT_FIT_SETTINGS: FitSettings = { profilePath: null, keywords: [] };
 
@@ -229,6 +234,15 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
       writeSetting("fit", JSON.stringify(next));
       await rescoreAll();
       return next;
+    },
+
+    /** The master profile, read-only, with the weighted keywords the fit score takes from it. */
+    async getProfile(): Promise<Profile> {
+      const fit = loadFitSettings();
+      const path = profilePath(fit);
+      const markdown = await readProfile(fit);
+      if (markdown === null) return { ok: false, path, error: `Couldn't read the master profile at ${path}.` };
+      return { ok: true, path, markdown, keywords: profileKeywords(markdown) };
     },
 
     /** Recomputes fit scores if the profile file (or settings) changed since they were last computed. */

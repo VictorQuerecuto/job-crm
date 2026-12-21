@@ -123,3 +123,26 @@ describe("fit score", () => {
     expect(feed[0]!.title).toBe(UNRELATED.title);
   });
 });
+
+describe("Profile", () => {
+  it("returns the master profile text and the keywords taken from it, never those marked not claimed", async () => {
+    const { crm, fs } = createTestCrm();
+    await fs.writeText("master-profile.md", PROFILE);
+
+    const profile = await crm.getProfile();
+
+    expect(profile).toMatchObject({ ok: true, path: "master-profile.md", markdown: PROFILE });
+    const terms = profile.ok ? profile.keywords.map((k) => k.term) : [];
+    expect(terms).toEqual(
+      expect.arrayContaining(["Java", "SQL", "Python", "Spring Boot", "Node.js", "AWS", "Lambda", "S3", "Jenkins CI/CD"]),
+    );
+    expect(terms).not.toContain("Kafka");
+    expect(terms).not.toContain("React");
+  });
+
+  it("reports a missing profile file instead of failing", async () => {
+    const { crm } = createTestCrm();
+
+    expect(await crm.getProfile()).toMatchObject({ ok: false, path: "master-profile.md" });
+  });
+});
