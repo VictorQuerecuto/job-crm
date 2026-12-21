@@ -1,22 +1,29 @@
 import { ArrowUpRight } from "lucide-react";
 import type { FeedJob } from "@/core/crm";
 import { getCrm } from "@/server/crm";
+import Link from "next/link";
 import { Card, MetaLabel, PillLink, StatusPill } from "@/ui";
+import { FitPill } from "@/ui/fit-pill";
 
 export const dynamic = "force-dynamic";
 
-/** Until Feed filters land (issue #5), show only the newest jobs. */
+/** Until Feed filters land (issue #5), show only the best-fitting jobs. */
 const FEED_PAGE_SIZE = 100;
 
 export default async function FeedPage() {
-  const jobs = await getCrm().listFeed();
+  const crm = getCrm();
+  await crm.refreshFitScores();
+  const jobs = await crm.listFeed();
   const shown = jobs.slice(0, FEED_PAGE_SIZE);
   return (
     <main className="page">
       <header className="page-header">
         <MetaLabel items={["Feed"]} />
         <h1 className="page-title">Open roles</h1>
-        <p className="page-subtitle">Engineering jobs from the boards you follow, refreshed on every sync.</p>
+        <p className="page-subtitle">
+          Engineering jobs from the boards you follow, best fit first. Fit comes from your{" "}
+          <Link href="/profile">master profile</Link> and <Link href="/settings">keywords</Link>.
+        </p>
       </header>
 
       <div className="stack">
@@ -28,7 +35,7 @@ export default async function FeedPage() {
                 {jobs.length} open {jobs.length === 1 ? "job" : "jobs"}
               </div>
             </div>
-            {jobs.length > shown.length && <MetaLabel items={[`Showing newest ${shown.length}`]} />}
+            {jobs.length > shown.length && <MetaLabel items={[`Showing top ${shown.length} by fit`]} />}
           </div>
         </Card>
 
@@ -52,7 +59,10 @@ function JobCard({ job }: { job: FeedJob }) {
     <Card as="article">
       <div className="row spread">
         <span className="job-card__company">{job.company}</span>
-        {job.remote && <StatusPill tone="info">Remote</StatusPill>}
+        <div className="row">
+          {job.remote && <StatusPill tone="info">Remote</StatusPill>}
+          <FitPill score={job.fitScore} />
+        </div>
       </div>
       <h3 className="job-card__title">{job.title}</h3>
       <div className="row spread">
