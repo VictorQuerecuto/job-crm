@@ -1,4 +1,4 @@
-import { DEFAULT_PROFILE_PATH, getCrm } from "@/server/crm";
+import { getCrm } from "@/server/crm";
 import { Card, MetaLabel, PillButton, PillLink } from "@/ui";
 import { saveStaffingAgencyBlocklistAction } from "../triage-actions";
 import { saveNotificationSettingsAction } from "../schedule-actions";
@@ -28,10 +28,6 @@ export default async function SettingsPage() {
                 recomputes every score.
               </p>
             </div>
-            <label className="field">
-              <span className="field__label">Master profile file</span>
-              <input name="profilePath" defaultValue={fit.profilePath ?? ""} placeholder={DEFAULT_PROFILE_PATH} />
-            </label>
             <label className="field">
               <span className="field__label">Extra keywords · one per line</span>
               <textarea name="keywords" rows={8} defaultValue={fit.keywords.join("\n")} placeholder={"REST\nJenkins\nFintech"} />

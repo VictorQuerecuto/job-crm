@@ -13,8 +13,8 @@ export default async function ProfilePage() {
         <MetaLabel items={["Profile", "Read-only"]} />
         <h1 className="page-title">Master profile</h1>
         <p className="page-subtitle">
-          Fit scores are built from this file. Edit it in the tailor-resume skill; change its location in{" "}
-          <Link href="/settings">Settings</Link>.
+          Fit scores are built from this file plus the extra keywords in <Link href="/settings">Settings</Link>. Edit
+          it in the tailor-resume skill.
         </p>
       </header>
 

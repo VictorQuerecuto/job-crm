@@ -16,7 +16,6 @@ import { Card, Chip, MetaLabel, PillButton, PillInput, PillLink, StatusPill } fr
 import { deleteViewAction, saveViewAction } from "./actions";
 import { FitPill } from "@/ui/fit-pill";
 import { TriageButtons } from "./triage-buttons";
-import { MatchesDigest } from "./matches-digest";
 import { RefreshButton } from "./refresh-button";
 
 export const dynamic = "force-dynamic";
@@ -64,7 +63,6 @@ export default async function FeedPage({ searchParams }: { searchParams: Promise
       <FeedFilterBar filters={filters} views={views} selectedViewId={selectedView?.id} />
 
       <div className="stack">
-        <MatchesDigest />
         <Card muted>
           <div className="row spread">
             <div>

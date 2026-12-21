@@ -114,15 +114,6 @@ describe("fit score", () => {
     expect(after[MATCHING.title]!).toBeLessThan(before[MATCHING.title]!);
   });
 
-  it("reads the profile from the path set in Settings", async () => {
-    const { crm, fs } = await syncedCrm([MATCHING, UNRELATED]);
-    await fs.writeText("other/profile.md", "# Profile\n\n## Skills\n- Mobile: Swift, SwiftUI, iOS\n");
-
-    await crm.updateFitSettings({ profilePath: "other/profile.md" });
-
-    const feed = await crm.listFeed();
-    expect(feed[0]!.title).toBe(UNRELATED.title);
-  });
 });
 
 describe("Profile", () => {

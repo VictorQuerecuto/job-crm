@@ -135,35 +135,3 @@ describe("notification threshold setting", () => {
     expect(await crm.getNotificationSettings()).toEqual({ fitThreshold: 55 });
   });
 });
-
-describe("digest of today's matches", () => {
-  it("counts Jobs first seen today at or above the threshold, across syncs, and links to them", async () => {
-    const { crm, http, clock } = await harnessWithBoard([strong(1, "Yesterday Java Engineer")]);
-    await crm.updateNotificationSettings({ fitThreshold: 50 });
-    clock.set("2026-12-20T13:00:00");
-    await crm.sync();
-
-    http.respond(ACME_BOARD, {
-      status: 200,
-      body: greenhouseBoard([strong(1, "Yesterday Java Engineer"), strong(2, "Morning Java Engineer"), weak(3)]),
-    });
-    clock.set("2026-12-21T07:00:00");
-    await crm.sync();
-    http.respond(ACME_BOARD, {
-      status: 200,
-      body: greenhouseBoard([
-        strong(1, "Yesterday Java Engineer"),
-        strong(2, "Morning Java Engineer"),
-        weak(3),
-        strong(4, "Afternoon Java Engineer"),
-      ]),
-    });
-    clock.set("2026-12-21T13:00:00");
-    await crm.sync();
-
-    const digest = await crm.getMatchesDigest();
-    expect(digest.count).toBe(2);
-    const feed = await crm.listFeed(feedFiltersFromQuery(queryOf(digest.href)));
-    expect(feed.map((j) => j.title).sort()).toEqual(["Afternoon Java Engineer", "Morning Java Engineer"]);
-  });
-});

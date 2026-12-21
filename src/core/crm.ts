@@ -105,8 +105,6 @@ export interface SyncReport {
 
 /** Fit-score settings. */
 export interface FitSettings {
-  /** Master profile file; null means the default (the tailor-resume skill's master-profile.md). */
-  profilePath: string | null;
   /** Extra keywords on top of those taken from the profile. */
   keywords: string[];
 }
@@ -132,7 +130,7 @@ export interface SyncOptions {
 
 const FIT_SETTINGS = "fit";
 const FIT_SCORED_WITH = "fit.scoredWith";
-const DEFAULT_FIT_SETTINGS: FitSettings = { profilePath: null, keywords: [] };
+const DEFAULT_FIT_SETTINGS: FitSettings = { keywords: [] };
 
 /** Thrown when a status change isn't allowed by the status machine (see ./status). */
 export class InvalidTransitionError extends Error {
@@ -211,8 +209,8 @@ export interface CrmDeps {
   concurrency?: number;
   /** Consecutive failed fetches after which a board is marked inactive and no longer synced. */
   inactiveAfterFailures?: number;
-  /** Master profile used when Settings doesn't name one. */
-  defaultProfilePath: string;
+  /** The tailor-resume skill's master profile: the single source of truth for profile facts. */
+  profilePath: string;
   /** Folder the tailor-resume skill saves PDFs to; the manual bridge watches it. */
   resumesDir?: string;
 }
@@ -265,7 +263,7 @@ export function createCrm({
   concurrency = 4,
   inactiveAfterFailures = DEFAULT_INACTIVE_AFTER_FAILURES,
   resumesDir = "Resumes",
-  defaultProfilePath,
+  profilePath,
 }: CrmDeps) {
   function readSetting<T>(key: string, fallback: T): T {
     const row = db
@@ -295,14 +293,10 @@ export function createCrm({
     return { ...DEFAULT_FIT_SETTINGS, ...readSetting<Partial<FitSettings>>(FIT_SETTINGS, {}) };
   }
 
-  function profilePath(fit: FitSettings): string {
-    return fit.profilePath ?? defaultProfilePath;
-  }
-
   /** The master profile text, or null when the file can't be read. */
-  async function readProfile(fit: FitSettings): Promise<string | null> {
+  async function readProfile(): Promise<string | null> {
     try {
-      return await ports.fs.readText(profilePath(fit));
+      return await ports.fs.readText(profilePath);
     } catch {
       return null;
     }
@@ -311,9 +305,9 @@ export function createCrm({
   /** What the current scores were computed from, so a changed profile file can be detected. */
   async function fitInputs() {
     const fit = loadFitSettings();
-    const profile = await readProfile(fit);
+    const profile = await readProfile();
     const fingerprint = createHash("sha256")
-      .update(JSON.stringify([profilePath(fit), profile, fit.keywords]))
+      .update(JSON.stringify([profilePath, profile, fit.keywords]))
       .digest("hex");
     return { fit, profile, fingerprint };
   }
@@ -582,14 +576,6 @@ export function createCrm({
       return { boards, newMatches };
     },
 
-    /** New Jobs first seen since local midnight at or above the fit threshold, for the Feed's digest card. */
-    async getMatchesDigest(): Promise<{ count: number; threshold: number; href: string }> {
-      const midnight = ports.clock.now();
-      midnight.setHours(0, 0, 0, 0);
-      const filters: FeedFilters = { minFit: loadNotificationSettings().fitThreshold, firstSeenSince: midnight };
-      return { count: feedJobs(filters).length, threshold: filters.minFit!, href: `/?${feedFiltersToQuery(filters)}` };
-    },
-
     async getNotificationSettings(): Promise<NotificationSettings> {
       return loadNotificationSettings();
     },
@@ -609,7 +595,6 @@ export function createCrm({
     async updateFitSettings(changes: Partial<FitSettings>): Promise<FitSettings> {
       const current = loadFitSettings();
       const next: FitSettings = {
-        profilePath: changes.profilePath !== undefined ? changes.profilePath?.trim() || null : current.profilePath,
         keywords: changes.keywords
           ? [...new Set(changes.keywords.map((k) => k.trim()).filter(Boolean))]
           : current.keywords,
@@ -621,9 +606,8 @@ export function createCrm({
 
     /** The master profile, read-only, with the weighted keywords the fit score takes from it. */
     async getProfile(): Promise<Profile> {
-      const fit = loadFitSettings();
-      const path = profilePath(fit);
-      const markdown = await readProfile(fit);
+      const path = profilePath;
+      const markdown = await readProfile();
       if (markdown === null) return { ok: false, path, error: `Couldn't read the master profile at ${path}.` };
       return { ok: true, path, markdown, keywords: profileKeywords(markdown) };
     },

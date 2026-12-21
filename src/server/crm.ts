@@ -21,7 +21,7 @@ export function getCrm(): Crm {
     globalForCrm.__jobCrm = createCrm({
       db,
       ports: realPorts(),
-      defaultProfilePath: DEFAULT_PROFILE_PATH,
+      profilePath: DEFAULT_PROFILE_PATH,
       resumesDir: DEFAULT_RESUMES_DIR,
     });
   }
