@@ -1,6 +1,7 @@
 import { DEFAULT_PROFILE_PATH, getCrm } from "@/server/crm";
 import { Card, MetaLabel, PillButton, PillLink } from "@/ui";
 import { saveStaffingAgencyBlocklistAction } from "../triage-actions";
+import { saveNotificationSettingsAction } from "../schedule-actions";
 import { saveFitSettings } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -9,6 +10,7 @@ export default async function SettingsPage() {
   const crm = getCrm();
   const agencies = await crm.getStaffingAgencyBlocklist();
   const fit = await crm.getFitSettings();
+  const notifications = await crm.getNotificationSettings();
   return (
     <main className="page">
       <header className="page-header">
@@ -36,6 +38,24 @@ export default async function SettingsPage() {
             </label>
             <div className="row">
               <PillButton type="submit">Save and rescore</PillButton>
+            </div>
+          </form>
+        </Card>
+        <Card as="section">
+          <form action={saveNotificationSettingsAction} className="stack">
+            <div>
+              <h2>Notifications</h2>
+              <p className="page-subtitle">
+                After each scheduled sync (7:00 AM and 1:00 PM), one macOS notification reports new jobs at or above
+                this fit score. Nothing is sent when none clear it.
+              </p>
+            </div>
+            <label className="field">
+              <span className="field__label">Fit threshold · 0–100</span>
+              <input name="fitThreshold" type="number" min={0} max={100} step={1} required defaultValue={notifications.fitThreshold} />
+            </label>
+            <div className="row">
+              <PillButton type="submit">Save threshold</PillButton>
             </div>
           </form>
         </Card>

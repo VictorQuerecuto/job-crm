@@ -11,6 +11,7 @@ import type {
   TailoringProvider,
   TailoringResult,
 } from "@/core/ports";
+import { MacNotifier } from "./mac-notifier";
 
 /**
  * fetch()-based HttpClient with a per-host rate limit: requests to the same
@@ -43,7 +44,7 @@ export class FetchHttpClient implements HttpClient {
 
 export const systemClock: Clock = { now: () => new Date() };
 
-/** Placeholder until macOS notifications land (issue #13): logs to stdout. */
+/** Logs notifications to stdout; used off macOS. */
 export class ConsoleNotifier implements Notifier {
   async notify(n: Notification): Promise<void> {
     console.log(`[notify] ${n.title}: ${n.body}${n.url ? ` (${n.url})` : ""}`);
@@ -74,7 +75,7 @@ export function realPorts(): Ports {
   return {
     http: new FetchHttpClient(),
     clock: systemClock,
-    notifier: new ConsoleNotifier(),
+    notifier: process.platform === "darwin" ? new MacNotifier() : new ConsoleNotifier(),
     tailoring: new UnavailableTailoringProvider(),
     fs: new NodeFileSystem(),
   };
