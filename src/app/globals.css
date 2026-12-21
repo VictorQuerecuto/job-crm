@@ -4,13 +4,20 @@
   --surface: #ffffff;
   --surface-muted: #f3f0ea;
   --border: rgba(28, 28, 28, 0.08);
+  --border-strong: rgba(28, 28, 28, 0.24);
   --ink: #0b2833;
   --text: #1c1c1c;
   --text-muted: #6b6b6b;
   --primary: #252525;
   --primary-text: #faf8f5;
+  --primary-hover: #000000;
   --success: #2f8a4c;
   --success-soft: #e7f3ea;
+  --info-soft: #e8eff2;
+  --warning: #8a4b00;
+  --warning-soft: #fbecd3;
+  --warning-edge: #e8b86a;
+  --danger: #a33a2a;
   --footer-dark: #15171b;
 
   --font-serif: "Newsreader Variable", "Source Serif 4", Georgia, serif;
@@ -144,7 +151,7 @@ a {
 }
 
 .pill-button--primary:hover {
-  background: #000;
+  background: var(--primary-hover);
 }
 
 .pill-button--secondary {
@@ -168,7 +175,7 @@ a {
 }
 
 .pill-input:focus-within {
-  border-color: rgba(28, 28, 28, 0.24);
+  border-color: var(--border-strong);
 }
 
 .pill-input input {
@@ -203,7 +210,7 @@ a {
 }
 
 .status-pill--info {
-  background: #e8eff2;
+  background: var(--info-soft);
   color: var(--ink);
 }
 
@@ -281,7 +288,7 @@ a {
 }
 
 .text-field:focus {
-  border-color: rgba(28, 28, 28, 0.24);
+  border-color: var(--border-strong);
 }
 
 .saved-view {
@@ -321,7 +328,7 @@ a {
 
 .textarea:focus {
   outline: 0;
-  border-color: rgba(28, 28, 28, 0.24);
+  border-color: var(--border-strong);
 }
 
 .triage-actions {
@@ -427,7 +434,7 @@ a {
 
 .field input:focus,
 .field textarea:focus {
-  border-color: rgba(28, 28, 28, 0.24);
+  border-color: var(--border-strong);
 }
 
 .field textarea {
@@ -444,7 +451,7 @@ a {
 }
 
 .form__error {
-  color: #a33a2a;
+  color: var(--danger);
   margin: 0;
 }
 
@@ -606,14 +613,14 @@ a {
 }
 
 .follow-up-pill--due {
-  background: #fbecd3;
-  color: #8a4b00;
+  background: var(--warning-soft);
+  color: var(--warning);
 }
 
 /* A due card gets a warm accent edge so it stands out in its column. */
 .application-card--due > .card {
-  border-color: #e8b86a;
-  box-shadow: inset 3px 0 0 #e8b86a;
+  border-color: var(--warning-edge);
+  box-shadow: inset 3px 0 0 var(--warning-edge);
 }
 
 .application-card__follow-up {
