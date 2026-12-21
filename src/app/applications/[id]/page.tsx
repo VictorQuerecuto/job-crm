@@ -4,6 +4,7 @@ import { isTerminal } from "@/core/status";
 import { getCrm } from "@/server/crm";
 import { Card, MetaLabel, PillLink, StatusPill } from "@/ui";
 import { StatusForm } from "../status-form";
+import { TailoringPanel } from "../tailoring/tailoring-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,8 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
             </PillLink>
           </div>
         </Card>
+
+        <TailoringPanel application={application} />
 
         <Card as="section">
           <h2 className="section-title">Status history</h2>
