@@ -60,3 +60,40 @@ export function matchesFeedFilters(job: FilterableJob, filters: FeedFilters, now
 function clean(keywords: string[] | undefined): string[] {
   return (keywords ?? []).map((k) => k.trim().toLowerCase()).filter(Boolean);
 }
+
+/** Feed filters as URL search params: `q` include, `not` exclude (comma-separated), `loc` (repeated), `days`. */
+export type FeedQuery = Record<string, string | string[] | undefined>;
+
+export function feedFiltersFromQuery(query: FeedQuery): FeedFilters {
+  const filters: FeedFilters = {};
+  const include = splitKeywords(first(query.q));
+  if (include.length) filters.include = include;
+  const exclude = splitKeywords(first(query.not));
+  if (exclude.length) filters.exclude = exclude;
+  const locations = all(query.loc).filter((l): l is FeedLocation => (FEED_LOCATIONS as readonly string[]).includes(l));
+  if (locations.length) filters.locations = locations;
+  const days = Number.parseInt(first(query.days) ?? "", 10);
+  if (Number.isFinite(days) && days > 0) filters.postedWithinDays = days;
+  return filters;
+}
+
+export function feedFiltersToQuery(filters: FeedFilters): string {
+  const params = new URLSearchParams();
+  if (filters.include?.length) params.set("q", filters.include.join(","));
+  if (filters.exclude?.length) params.set("not", filters.exclude.join(","));
+  for (const l of filters.locations ?? []) params.append("loc", l);
+  if (filters.postedWithinDays) params.set("days", String(filters.postedWithinDays));
+  return params.toString();
+}
+
+function splitKeywords(value: string | undefined): string[] {
+  return (value ?? "").split(",").map((k) => k.trim()).filter(Boolean);
+}
+
+function first(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function all(value: string | string[] | undefined): string[] {
+  return value === undefined ? [] : Array.isArray(value) ? value : [value];
+}
