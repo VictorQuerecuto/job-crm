@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "vitest";
-import { createCrm } from "@/core/crm";
+import { createCrm, type CrmDeps } from "@/core/crm";
 import { openDatabase } from "@/core/db/client";
 import {
   FakeTailoringProvider,
@@ -21,7 +21,7 @@ afterEach(() => {
  * A CRM core wired to a real, freshly migrated SQLite file in a temp dir,
  * with a fake for every port. Cleaned up automatically after each test.
  */
-export function createTestCrm() {
+export function createTestCrm(options: Pick<CrmDeps, "inactiveAfterFailures"> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "job-crm-test-"));
   const database = openDatabase(join(dir, "test.db"));
   const ports = {
@@ -31,7 +31,7 @@ export function createTestCrm() {
     tailoring: new FakeTailoringProvider(),
     fs: new TempFileSystem(dir),
   };
-  const crm = createCrm({ db: database.db, ports });
+  const crm = createCrm({ db: database.db, ports, ...options });
   cleanups.push(() => {
     database.close();
     rmSync(dir, { recursive: true, force: true });

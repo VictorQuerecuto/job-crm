@@ -1,0 +1,1 @@
+ALTER TABLE `companies` ADD `consecutive_failures` integer DEFAULT 0 NOT NULL;

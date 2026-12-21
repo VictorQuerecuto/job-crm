@@ -1,4 +1,5 @@
-import { ArrowUpRight, Search, X } from "lucide-react";
+import { ArrowUpRight, Plus, Search, X } from "lucide-react";
+import Link from "next/link";
 import type { FeedJob, SavedView } from "@/core/crm";
 import {
   FEED_LOCATION_LABELS,
@@ -12,6 +13,7 @@ import {
 import { getCrm } from "@/server/crm";
 import { Card, Chip, MetaLabel, PillButton, PillInput, PillLink, StatusPill } from "@/ui";
 import { deleteViewAction, saveViewAction } from "./actions";
+import { TriageButtons } from "./triage-buttons";
 
 export const dynamic = "force-dynamic";
 
@@ -32,9 +34,15 @@ export default async function FeedPage({ searchParams }: { searchParams: Promise
   return (
     <main className="page">
       <header className="page-header">
-        <MetaLabel items={["Feed"]} />
+        <div className="row spread">
+          <MetaLabel items={["Feed"]} />
+          <PillLink href="/jobs/new">
+            <Plus size={14} strokeWidth={1.5} /> Add job
+          </PillLink>
+        </div>
         <h1 className="page-title">Open roles</h1>
         <p className="page-subtitle">Engineering jobs from the boards you follow, refreshed on every sync.</p>
+        <PillLink href="/settings">Settings</PillLink>
       </header>
 
       <FeedFilterBar filters={filters} views={views} selectedViewId={selectedView?.id} />
@@ -170,12 +178,17 @@ function JobCard({ job }: { job: FeedJob }) {
           {job.remote && <StatusPill tone="info">Remote</StatusPill>}
         </span>
       </div>
-      <h3 className="job-card__title">{job.title}</h3>
+      <h3 className="job-card__title">
+        <Link href={`/jobs/${job.id}`}>{job.title}</Link>
+      </h3>
       <div className="row spread">
         <MetaLabel items={[job.ats, job.location, job.postedAt && `Posted ${relativeDays(job.postedAt)}`]} />
-        <PillLink href={job.url}>
-          View posting <ArrowUpRight size={14} strokeWidth={1.5} />
-        </PillLink>
+        <div className="row">
+          <TriageButtons job={job} />
+          <PillLink href={job.url}>
+            View posting <ArrowUpRight size={14} strokeWidth={1.5} />
+          </PillLink>
+        </div>
       </div>
     </Card>
   );
