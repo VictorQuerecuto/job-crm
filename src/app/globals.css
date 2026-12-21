@@ -750,3 +750,16 @@ a {
   margin: var(--space-2) 0 0;
   padding-left: var(--space-5);
 }
+
+/* Apply flow on the Application page */
+
+.apply__confirm {
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+  border-radius: 9999px;
+  background: var(--surface-muted);
+}
+
+.apply__question {
+  font-size: 14px;
+  font-weight: 500;
+}

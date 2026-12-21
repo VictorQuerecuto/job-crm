@@ -773,6 +773,32 @@ export function createCrm({
       return { application: findApplication(applicationId)!, finished: finishTailoring(applicationId, run) };
     },
 
+    /**
+     * Apply, step 1: opens the posting in the browser and shows the tailored PDF
+     * (if any) in Finder. Changes nothing: the Application only becomes Applied
+     * once the user confirms with confirmSubmitted().
+     */
+    async apply(applicationId: number): Promise<ApplicationDetail> {
+      const application = await getApplication(applicationId);
+      if (!application) throw new Error(`Application ${applicationId} not found`);
+      await ports.fs.openUrl(tailoringRequest(applicationId).url);
+      if (application.resumePdfPath) await ports.fs.reveal(application.resumePdfPath);
+      return application;
+    },
+
+    /**
+     * Apply, "Did you submit?" ✅: moves the Application to Applied and sets
+     * applied at to the Clock time. (❌ needs no call: nothing changes.)
+     * Throws InvalidTransitionError if the status machine forbids Applied.
+     */
+    async confirmSubmitted(applicationId: number): Promise<ApplicationDetail> {
+      const current = findApplication(applicationId);
+      if (!current) throw new Error(`Application ${applicationId} not found`);
+      if (!canTransition(current.status, "Applied")) throw new InvalidTransitionError(current.status, "Applied");
+      moveStatus(applicationId, current.status, "Applied", { appliedAt: ports.clock.now() });
+      return (await getApplication(applicationId))!;
+    },
+
     /** Applications grouped into one column per status, in status-machine order; most recently changed first. */
     async listBoard(): Promise<BoardColumn[]> {
       const rows = applicationSummaries()

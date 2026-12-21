@@ -1,8 +1,7 @@
 import type { ScheduledJob } from "./launchd";
 
 /**
- * Every launchd job the CRM installs. To schedule more work (e.g. the nightly
- * backup), add an entry here; `npm run schedule:install` picks it up.
+ * Every launchd job the CRM installs. To schedule more work, add an entry here; `npm run schedule:install` picks it up.
  */
 export const SCHEDULED_JOBS: ScheduledJob[] = [
   {
@@ -14,6 +13,12 @@ export const SCHEDULED_JOBS: ScheduledJob[] = [
       { hour: 7, minute: 0 },
       { hour: 13, minute: 0 },
     ],
+  },
+  {
+    name: "backup",
+    description: "Copy the database to crm-backups, keeping the 14 most recent",
+    script: "scripts/backup.ts",
+    times: [{ hour: 2, minute: 30 }],
   },
   {
     name: "discover",

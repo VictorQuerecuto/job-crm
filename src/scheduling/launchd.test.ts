@@ -135,6 +135,12 @@ describe("the job registry", () => {
       { hour: 13, minute: 0 },
     ]);
   });
+
+  it("schedules the database backup nightly at 02:30", () => {
+    const backup = SCHEDULED_JOBS.find((j) => j.name === "backup");
+    expect(backup).toMatchObject({ script: "scripts/backup.ts" });
+    expect(backup!.times).toEqual([{ hour: 2, minute: 30 }]);
+  });
 });
 
 describe("the discovery job", () => {

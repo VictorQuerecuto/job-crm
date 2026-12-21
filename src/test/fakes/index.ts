@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { mkdir, readdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type {
   Clock,
@@ -77,6 +77,10 @@ export class FakeTailoringProvider implements TailoringProvider {
 
 /** Real filesystem operations confined to a temp directory root. */
 export class TempFileSystem implements FileSystem {
+  /** URLs passed to openUrl(); nothing is actually opened. */
+  readonly opened: string[] = [];
+  /** Paths passed to reveal(); Finder is never touched. */
+  readonly revealed: string[] = [];
   constructor(readonly root: string) {}
   private resolve(path: string): string {
     return join(this.root, path);
@@ -93,6 +97,19 @@ export class TempFileSystem implements FileSystem {
   }
   async modifiedAt(path: string): Promise<Date> {
     return (await stat(this.resolve(path))).mtime;
+  }
+  async copy(from: string, to: string): Promise<void> {
+    await mkdir(dirname(this.resolve(to)), { recursive: true });
+    await copyFile(this.resolve(from), this.resolve(to));
+  }
+  async remove(path: string): Promise<void> {
+    await rm(this.resolve(path));
+  }
+  async openUrl(url: string): Promise<void> {
+    this.opened.push(url);
+  }
+  async reveal(path: string): Promise<void> {
+    this.revealed.push(path);
   }
   /** Test helper: writes a file and backdates (or forward-dates) its modification time. */
   async writeFileAt(path: string, contents: string, modifiedAtIso: string): Promise<void> {
