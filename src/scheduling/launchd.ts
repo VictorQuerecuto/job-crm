@@ -13,8 +13,8 @@ export interface ScheduledJob {
   /** Script to run, relative to the repo root. */
   script: string;
   args?: string[];
-  /** Local times of day to run at. */
-  times: Array<{ hour: number; minute: number }>;
+  /** Local times to run at; with `day`, only on that day of the month. */
+  times: Array<{ day?: number; hour: number; minute: number }>;
 }
 
 export interface LaunchctlResult {
@@ -44,7 +44,13 @@ const str = (s: string) => `<string>${escapeXml(s)}</string>`;
 export function plistFor(job: ScheduledJob, env: LaunchdEnv): string {
   const program = [env.nodePath, join(env.repoDir, "node_modules", "tsx", "dist", "cli.mjs"), job.script, ...(job.args ?? [])];
   const times = job.times.map(
-    (t) => `    <dict>
+    (t) => `    <dict>${
+      t.day === undefined
+        ? ""
+        : `
+      <key>Day</key>
+      <integer>${t.day}</integer>`
+    }
       <key>Hour</key>
       <integer>${t.hour}</integer>
       <key>Minute</key>

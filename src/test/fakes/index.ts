@@ -18,6 +18,7 @@ const FIXTURES = join(import.meta.dirname, "..", "fixtures");
 /** Replays saved responses. Any URL without a registered response is a test bug and returns 599. */
 export class ReplayHttpClient implements HttpClient {
   private responses = new Map<string, HttpResponse>();
+  private once = new Map<string, HttpResponse[]>();
   readonly requested: string[] = [];
 
   /** Register a saved fixture (path relative to src/test/fixtures) for a URL. */
@@ -31,8 +32,16 @@ export class ReplayHttpClient implements HttpClient {
     return this;
   }
 
+  /** Queue a response served once, before the URL's standing response (e.g. a 504 then a retry). */
+  respondOnce(url: string, response: HttpResponse): this {
+    this.once.set(url, [...(this.once.get(url) ?? []), response]);
+    return this;
+  }
+
   async get(url: string): Promise<HttpResponse> {
     this.requested.push(url);
+    const queued = this.once.get(url)?.shift();
+    if (queued) return queued;
     return this.responses.get(url) ?? { status: 599, body: `no replay registered for ${url}` };
   }
 }

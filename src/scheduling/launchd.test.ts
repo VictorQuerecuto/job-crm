@@ -66,6 +66,18 @@ describe("installing scheduled jobs", () => {
     expect(plist).toContain("<key>StandardOutPath</key><string>/Users/me/code/job-crm/data/logs/sync.log</string>");
   });
 
+  it("runs a monthly job on its day of the month", async () => {
+    const { env, agentsDir } = setup();
+
+    await installJobs([{ name: "monthly", description: "Monthly", script: "scripts/x.ts", times: [{ day: 2, hour: 9, minute: 0 }] }], env);
+
+    const plist = squash(readFileSync(join(agentsDir, "com.job-crm.monthly.plist"), "utf8"));
+    expect(plist).toContain(
+      "<key>StartCalendarInterval</key><array>" +
+        "<dict><key>Day</key><integer>2</integer><key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer></dict></array>",
+    );
+  });
+
   it("loads each job into the user's launchd domain, replacing any earlier copy", async () => {
     const { env, calls, agentsDir } = setup();
 
@@ -128,5 +140,12 @@ describe("the job registry", () => {
     const backup = SCHEDULED_JOBS.find((j) => j.name === "backup");
     expect(backup).toMatchObject({ script: "scripts/backup.ts" });
     expect(backup!.times).toEqual([{ hour: 2, minute: 30 }]);
+  });
+});
+
+describe("the discovery job", () => {
+  it("scans Common Crawl monthly", () => {
+    const discover = SCHEDULED_JOBS.find((j) => j.name === "discover");
+    expect(discover).toMatchObject({ script: "scripts/discover.ts", times: [{ day: 2, hour: 9, minute: 0 }] });
   });
 });

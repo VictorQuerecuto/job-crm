@@ -45,6 +45,9 @@ export default async function FeedPage({ searchParams }: { searchParams: Promise
             <RefreshButton />
             <PillLink href="/applications">Board</PillLink>
             <PillLink href="/profile">Profile</PillLink>
+            <PillLink href="/companies/new">
+              <Plus size={14} strokeWidth={1.5} /> Add company
+            </PillLink>
             <PillLink href="/jobs/new">
               <Plus size={14} strokeWidth={1.5} /> Add job
             </PillLink>

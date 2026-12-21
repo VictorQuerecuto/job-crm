@@ -20,4 +20,11 @@ export const SCHEDULED_JOBS: ScheduledJob[] = [
     script: "scripts/backup.ts",
     times: [{ hour: 2, minute: 30 }],
   },
+  {
+    name: "discover",
+    description: "Scan the newest Common Crawl index for new Greenhouse, Lever and Ashby boards",
+    script: "scripts/discover.ts",
+    // Common Crawl publishes a new index roughly monthly; a run on an already-processed index does nothing.
+    times: [{ day: 2, hour: 9, minute: 0 }],
+  },
 ];

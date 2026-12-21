@@ -180,3 +180,27 @@ export const applicationContacts = sqliteTable(
 
 export type Note = typeof notes.$inferSelect;
 export type Contact = typeof contacts.$inferSelect;
+
+/**
+ * One Common Crawl discovery pass over an index. The newest `complete` row is
+ * the index discovery last processed; incomplete runs are retried next time.
+ */
+export const discoveryRuns = sqliteTable(
+  "discovery_runs",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: text("user_id").notNull(),
+    /** Common Crawl index id, e.g. CC-MAIN-2026-51. */
+    crawlId: text("crawl_id").notNull(),
+    startedAt: timestamp("started_at").notNull(),
+    finishedAt: timestamp("finished_at").notNull(),
+    complete: integer("complete", { mode: "boolean" }).notNull(),
+    pagesFetched: integer("pages_fetched").notNull(),
+    pagesFailed: integer("pages_failed").notNull(),
+    candidates: integer("candidates").notNull(),
+    inserted: integer("inserted").notNull(),
+  },
+  (t) => [index("discovery_runs_user_crawl").on(t.userId, t.crawlId)],
+);
+
+export type DiscoveryRun = typeof discoveryRuns.$inferSelect;

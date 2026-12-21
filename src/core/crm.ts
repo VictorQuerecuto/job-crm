@@ -2,7 +2,9 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, ne, notInArray, sql } from "drizzle-orm";
 import { atsClients } from "./ats";
+import { mapWithConcurrency } from "./concurrency";
 import type { Db } from "./db/client";
+import { addCompanyFromUrl, discoverCompanies, type DiscoveryOptions } from "./discovery";
 import { applications, companies, feedVisits, jobs, savedViews, settings, statusChanges, type Company } from "./db/schema";
 import { type FeedFilters, feedFiltersToQuery, matchesFeedFilters } from "./feed-filters";
 import { combineKeywords, fitScore, profileKeywords, type Keyword } from "./fit-score";
@@ -477,7 +479,33 @@ export function createCrm({
     return (await getApplication(applicationId))!;
   }
 
+  const ctx = { db, ports, userId };
+
   return {
+    /** Monthly Common Crawl scan for new ATS boards; see discovery.ts. */
+    discoverCompanies: (opts?: DiscoveryOptions) => discoverCompanies(ctx, opts),
+
+    /** Adds the board behind a pasted careers, board or posting URL as a manual Company. */
+    addCompanyFromUrl: (url: string) => addCompanyFromUrl(ctx, url),
+
+    /** This user's Companies, by name. */
+    async listCompanies(): Promise<Array<Pick<Company, "id" | "ats" | "slug" | "name" | "source" | "blocked" | "active">>> {
+      return db
+        .select({
+          id: companies.id,
+          ats: companies.ats,
+          slug: companies.slug,
+          name: companies.name,
+          source: companies.source,
+          blocked: companies.blocked,
+          active: companies.active,
+        })
+        .from(companies)
+        .where(eq(companies.userId, userId))
+        .orderBy(companies.name)
+        .all();
+    },
+
     ...crmLayer.methods,
 
     /** Inserts seed Companies; already-known (ats, slug) pairs are left untouched. */
@@ -867,17 +895,4 @@ export type Crm = ReturnType<typeof createCrm>;
 /** Manual Companies are keyed by a normalised name so "Bigcorp" and "bigcorp " share one. */
 export function manualSlug(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || name.toLowerCase();
-}
-
-async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const i = next++;
-      results[i] = await fn(items[i]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
 }
