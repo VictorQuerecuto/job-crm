@@ -227,7 +227,277 @@ a {
   font-weight: 600;
 }
 
-/* Fit score (issue #6): Profile and Settings pages. */
+/* Triage (Feed card actions, Settings) */
+
+.textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: var(--space-3);
+  font: 400 15px/1.5 var(--font-sans);
+  color: var(--text);
+  resize: vertical;
+}
+
+.textarea:focus {
+  outline: 0;
+  border-color: rgba(28, 28, 28, 0.24);
+}
+
+.triage-actions {
+  display: inline-flex;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.job-card__title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.job-card__title a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Job detail */
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-5);
+  color: var(--text-muted);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.back-link:hover {
+  color: var(--text);
+}
+
+.job-detail__notice {
+  margin: 0 0 var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  border-radius: 10px;
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.job-detail__description {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.job-detail__description h1,
+.job-detail__description h2,
+.job-detail__description h3,
+.job-detail__description h4 {
+  font-size: 20px;
+  margin: var(--space-5) 0 var(--space-2);
+}
+
+.job-detail__description a {
+  color: var(--ink);
+}
+
+/* Add job form */
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.form__row {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-end;
+}
+
+.form__row > .field {
+  flex: 1;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.field__label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.field input:not([type="checkbox"]),
+.field textarea {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  font: 400 15px var(--font-sans);
+  color: var(--text);
+  padding: 10px 14px;
+  outline: 0;
+}
+
+.field input:focus,
+.field textarea:focus {
+  border-color: rgba(28, 28, 28, 0.24);
+}
+
+.field textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.field--inline {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 0 auto !important;
+  padding-bottom: 10px;
+}
+
+.form__error {
+  color: #a33a2a;
+  margin: 0;
+}
+
+/* Applications: board and detail */
+
+.page--wide {
+  max-width: none;
+  padding-left: var(--space-6);
+  padding-right: var(--space-6);
+}
+
+.board {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(260px, 1fr);
+  gap: var(--space-4);
+  overflow-x: auto;
+  padding-bottom: var(--space-4);
+}
+
+.board__column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.board__column-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0 var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.board__column-title {
+  font-family: var(--font-serif);
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 18px;
+}
+
+.board__empty {
+  background: var(--surface-muted);
+  border-radius: var(--radius-card);
+  color: var(--text-muted);
+  font-size: 13px;
+  padding: var(--space-4);
+  text-align: center;
+}
+
+.application-card__title {
+  font-size: 18px;
+  margin: var(--space-1) 0 var(--space-2);
+}
+
+.application-card__title a {
+  text-decoration: none;
+}
+
+.application-card__title a:hover {
+  text-decoration: underline;
+}
+
+.application-card__actions {
+  margin-top: var(--space-3);
+}
+
+.application-header__meta {
+  margin-top: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.status-form {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.status-form select {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  font: 400 14px var(--font-sans);
+  color: var(--text);
+  padding: 7px 12px;
+  min-width: 0;
+}
+
+.section-title {
+  font-size: 22px;
+  margin-bottom: var(--space-4);
+}
+
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.timeline__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--border);
+}
+
+.timeline__row:first-child {
+  border-top: 0;
+}
+
+.timeline__check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--success-soft);
+  color: var(--success);
+  flex-shrink: 0;
+}
+
+.timeline__label {
+  flex: 1;
+  font-weight: 500;
+}
+
+/* Fit score: Profile page */
+
 .chip-row {
   display: flex;
   flex-wrap: wrap;
@@ -241,26 +511,4 @@ a {
   font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1.6;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.field input,
-.field textarea {
-  font: inherit;
-  color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: var(--space-3) var(--space-4);
-}
-
-.field input:focus,
-.field textarea:focus {
-  outline: none;
-  border-color: rgba(28, 28, 28, 0.24);
 }

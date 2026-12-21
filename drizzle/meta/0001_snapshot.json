@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "10a55c24-d5b8-4f53-b4ec-baab99749002",
+  "id": "98e670e8-a125-4654-a7f0-bc40c64bb834",
   "prevId": "8b69b107-030e-43fb-adf2-7a67076f4091",
   "tables": {
     "companies": {

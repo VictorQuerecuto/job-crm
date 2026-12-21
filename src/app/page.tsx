@@ -1,9 +1,11 @@
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Plus } from "lucide-react";
+import Link from "next/link";
 import type { FeedJob } from "@/core/crm";
 import { getCrm } from "@/server/crm";
-import Link from "next/link";
+import { SaveJobButton } from "./applications/save-job-button";
 import { Card, MetaLabel, PillLink, StatusPill } from "@/ui";
 import { FitPill } from "@/ui/fit-pill";
+import { TriageButtons } from "./triage-buttons";
 
 export const dynamic = "force-dynamic";
 
@@ -18,12 +20,22 @@ export default async function FeedPage() {
   return (
     <main className="page">
       <header className="page-header">
-        <MetaLabel items={["Feed"]} />
+        <div className="row spread">
+          <MetaLabel items={["Feed"]} />
+          <div className="row">
+            <PillLink href="/applications">Board</PillLink>
+            <PillLink href="/profile">Profile</PillLink>
+            <PillLink href="/jobs/new">
+              <Plus size={14} strokeWidth={1.5} /> Add job
+            </PillLink>
+          </div>
+        </div>
         <h1 className="page-title">Open roles</h1>
         <p className="page-subtitle">
           Engineering jobs from the boards you follow, best fit first. Fit comes from your{" "}
           <Link href="/profile">master profile</Link> and <Link href="/settings">keywords</Link>.
         </p>
+        <PillLink href="/settings">Settings</PillLink>
       </header>
 
       <div className="stack">
@@ -64,12 +76,18 @@ function JobCard({ job }: { job: FeedJob }) {
           <FitPill score={job.fitScore} />
         </div>
       </div>
-      <h3 className="job-card__title">{job.title}</h3>
+      <h3 className="job-card__title">
+        <Link href={`/jobs/${job.id}`}>{job.title}</Link>
+      </h3>
       <div className="row spread">
         <MetaLabel items={[job.ats, job.location, job.postedAt && `Posted ${relativeDays(job.postedAt)}`]} />
-        <PillLink href={job.url}>
-          View posting <ArrowUpRight size={14} strokeWidth={1.5} />
-        </PillLink>
+        <div className="row">
+          <TriageButtons job={job} />
+          <PillLink href={job.url}>
+            View posting <ArrowUpRight size={14} strokeWidth={1.5} />
+          </PillLink>
+          <SaveJobButton jobId={job.id} />
+        </div>
       </div>
     </Card>
   );

@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, ne, notInArray, sql } from "drizzle-orm";
 import { atsClients } from "./ats";
 import type { Db } from "./db/client";
-import { companies, jobs, settings, type Company } from "./db/schema";
+import { applications, companies, jobs, settings, statusChanges, type Company } from "./db/schema";
 import { combineKeywords, fitScore, profileKeywords, type Keyword } from "./fit-score";
 import { passesLooseFilter } from "./loose-filter";
 import type { Ports } from "./ports";
+import { APPLICATION_STATUSES, canTransition, type ApplicationStatus } from "./status";
 
 /** v1 is single-user; every user-owned row is written with this id. */
 export const DEFAULT_USER_ID = "local";
@@ -17,8 +18,13 @@ export interface SeedCompany {
   slug: string;
 }
 
+const STAFFING_AGENCY_BLOCKLIST = "staffingAgencyBlocklist";
+
+const normalizeCompanyName = (name: string) => name.trim().toLowerCase();
+
 export interface FeedJob {
   id: number;
+  companyId: number;
   company: string;
   ats: Company["ats"];
   title: string;
@@ -45,6 +51,8 @@ export interface BoardSyncResult {
   error?: string;
   /** Jobs fetched that passed the loose filter and were upserted. */
   stored: number;
+  /** True when this failure pushed the board past the threshold and it was marked inactive. */
+  deactivated: boolean;
 }
 
 export interface SyncReport {
@@ -64,7 +72,59 @@ export type Profile =
   | { ok: true; path: string; markdown: string; keywords: Keyword[] }
   | { ok: false; path: string; error: string };
 
+const FIT_SETTINGS = "fit";
+const FIT_SCORED_WITH = "fit.scoredWith";
 const DEFAULT_FIT_SETTINGS: FitSettings = { profilePath: null, keywords: [] };
+
+/** Thrown when a status change isn't allowed by the status machine (see ./status). */
+export class InvalidTransitionError extends Error {
+  constructor(
+    readonly from: ApplicationStatus,
+    readonly to: ApplicationStatus,
+  ) {
+    super(`Can't move an Application from ${from} to ${to}`);
+    this.name = "InvalidTransitionError";
+  }
+}
+
+/** An Application as shown on a board card. */
+export interface ApplicationSummary {
+  id: number;
+  jobId: number;
+  status: ApplicationStatus;
+  company: string;
+  title: string;
+  location: string;
+  url: string;
+  /** The Job's posting state; a closed Job shows a closed badge on its Application. */
+  jobState: "open" | "closed";
+  updatedAt: Date;
+}
+
+export interface StatusHistoryEntry {
+  from: ApplicationStatus | null;
+  to: ApplicationStatus;
+  at: Date;
+}
+
+export interface ApplicationDetail extends ApplicationSummary {
+  /** Every StatusChange, oldest first. The first entry (from null) is the save. */
+  history: StatusHistoryEntry[];
+}
+
+export interface BoardColumn {
+  status: ApplicationStatus;
+  applications: ApplicationSummary[];
+}
+
+export interface ManualJobInput {
+  company: string;
+  title: string;
+  url: string;
+  description: string;
+  location?: string;
+  remote?: boolean;
+}
 
 export interface CrmDeps {
   db: Db;
@@ -72,12 +132,17 @@ export interface CrmDeps {
   userId?: string;
   /** Max boards fetched at once. */
   concurrency?: number;
+  /** Consecutive failed fetches after which a board is marked inactive and no longer synced. */
+  inactiveAfterFailures?: number;
   /** Master profile used when Settings doesn't name one. */
   defaultProfilePath: string;
 }
 
+export const DEFAULT_INACTIVE_AFTER_FAILURES = 7;
+
 const feedColumns = {
   id: jobs.id,
+  companyId: companies.id,
   company: companies.name,
   ats: companies.ats,
   title: jobs.title,
@@ -89,42 +154,51 @@ const feedColumns = {
   fitScore: jobs.fitScore,
 };
 
+const applicationColumns = {
+  id: applications.id,
+  jobId: applications.jobId,
+  status: applications.status,
+  company: companies.name,
+  title: jobs.title,
+  location: jobs.location,
+  url: jobs.url,
+  jobState: jobs.state,
+  updatedAt: applications.updatedAt,
+};
+
 const SEEDABLE_ATS = ["greenhouse", "lever", "ashby"] as const;
 
 /**
  * The CRM core. All behaviour lives here; the Next.js UI and the scripts are
  * thin callers. Outside systems are reached only through the injected ports.
  */
-export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4, defaultProfilePath }: CrmDeps) {
-  function readSetting(key: string): string | null {
+export function createCrm({
+  db,
+  ports,
+  userId = DEFAULT_USER_ID,
+  concurrency = 4,
+  inactiveAfterFailures = DEFAULT_INACTIVE_AFTER_FAILURES,
+  defaultProfilePath,
+}: CrmDeps) {
+  function readSetting<T>(key: string, fallback: T): T {
     const row = db
       .select({ value: settings.value })
       .from(settings)
       .where(and(eq(settings.userId, userId), eq(settings.key, key)))
       .get();
-    return row?.value ?? null;
+    return row ? (JSON.parse(row.value) as T) : fallback;
   }
 
-  function writeSetting(key: string, value: string): void {
+  function writeSetting(key: string, value: unknown): void {
+    const json = JSON.stringify(value);
     db.insert(settings)
-      .values({ userId, key, value })
-      .onConflictDoUpdate({ target: [settings.userId, settings.key], set: { value } })
+      .values({ userId, key, value: json })
+      .onConflictDoUpdate({ target: [settings.userId, settings.key], set: { value: json } })
       .run();
   }
 
   function loadFitSettings(): FitSettings {
-    const value = readSetting("fit");
-    return value ? { ...DEFAULT_FIT_SETTINGS, ...(JSON.parse(value) as Partial<FitSettings>) } : DEFAULT_FIT_SETTINGS;
-  }
-
-  /** What the current scores were computed from, so a changed profile file can be detected. */
-  async function fitInputs() {
-    const fit = loadFitSettings();
-    const profile = await readProfile(fit);
-    const fingerprint = createHash("sha256")
-      .update(JSON.stringify([profilePath(fit), profile, fit.keywords]))
-      .digest("hex");
-    return { fit, profile, fingerprint };
+    return { ...DEFAULT_FIT_SETTINGS, ...readSetting<Partial<FitSettings>>(FIT_SETTINGS, {}) };
   }
 
   function profilePath(fit: FitSettings): string {
@@ -138,6 +212,16 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
     } catch {
       return null;
     }
+  }
+
+  /** What the current scores were computed from, so a changed profile file can be detected. */
+  async function fitInputs() {
+    const fit = loadFitSettings();
+    const profile = await readProfile(fit);
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify([profilePath(fit), profile, fit.keywords]))
+      .digest("hex");
+    return { fit, profile, fingerprint };
   }
 
   /** Recomputes the fit score of every one of this user's Jobs. */
@@ -154,7 +238,11 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
         tx.update(jobs).set({ fitScore: fitScore(keywords, row) }).where(eq(jobs.id, row.id)).run();
       }
     });
-    writeSetting("fit.scoredWith", fingerprint);
+    writeSetting(FIT_SCORED_WITH, fingerprint);
+  }
+
+  function staffingAgencyBlocklist(): string[] {
+    return readSetting<string[]>(STAFFING_AGENCY_BLOCKLIST, []);
   }
 
   async function syncCompany(company: Company): Promise<BoardSyncResult> {
@@ -163,8 +251,17 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
     const fetched = await client.fetchBoard(ports.http, company.slug);
     const now = ports.clock.now();
     if (!fetched.ok) {
-      db.update(companies).set({ lastPolledAt: now }).where(eq(companies.id, company.id)).run();
-      return { ...result, ok: false, error: fetched.error, stored: 0 };
+      const updated = db
+        .update(companies)
+        .set({
+          lastPolledAt: now,
+          consecutiveFailures: sql`${companies.consecutiveFailures} + 1`,
+          active: sql`${companies.consecutiveFailures} + 1 < ${inactiveAfterFailures}`,
+        })
+        .where(eq(companies.id, company.id))
+        .returning({ active: companies.active })
+        .get();
+      return { ...result, ok: false, error: fetched.error, stored: 0, deactivated: !updated?.active };
     }
     const kept = fetched.jobs.filter(passesLooseFilter);
     db.transaction((tx) => {
@@ -184,12 +281,31 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
           .onConflictDoUpdate({ target: [jobs.companyId, jobs.atsJobId], set: fields })
           .run();
       }
+      // Anything the board no longer lists has been taken down. Only a successful
+      // fetch reaches here, so a failing board never closes Jobs.
+      const listed = fetched.jobs.map((j) => j.atsJobId);
+      tx.update(jobs)
+        .set({ state: "closed" })
+        .where(and(eq(jobs.companyId, company.id), eq(jobs.state, "open"), notInArray(jobs.atsJobId, listed)))
+        .run();
       tx.update(companies)
-        .set({ lastPolledAt: now, lastLiveAt: now })
+        .set({ lastPolledAt: now, lastLiveAt: now, consecutiveFailures: 0 })
         .where(eq(companies.id, company.id))
         .run();
     });
-    return { ...result, ok: true, stored: kept.length };
+    return { ...result, ok: true, stored: kept.length, deactivated: false };
+  }
+
+  function applicationSummaries() {
+    return db
+      .select(applicationColumns)
+      .from(applications)
+      .innerJoin(jobs, eq(applications.jobId, jobs.id))
+      .innerJoin(companies, eq(jobs.companyId, companies.id));
+  }
+
+  function findApplication(id: number): ApplicationSummary | null {
+    return applicationSummaries().where(and(eq(applications.userId, userId), eq(applications.id, id))).get() ?? null;
   }
 
   return {
@@ -205,14 +321,20 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
       return { inserted: inserted.length };
     },
 
-    /** Fetches every active, unblocked board with a known ATS client and upserts passing Jobs. */
+    /**
+     * Fetches every active, unblocked board with a known ATS client and upserts passing Jobs.
+     * Companies named on the staffing-agency blocklist are skipped.
+     * Open Jobs a successful fetch no longer lists are closed; failed fetches close nothing,
+     * and a board failing `inactiveAfterFailures` times in a row is marked inactive.
+     */
     async sync(): Promise<SyncReport> {
+      const agencies = new Set(staffingAgencyBlocklist().map(normalizeCompanyName));
       const targets = db
         .select()
         .from(companies)
         .where(and(eq(companies.userId, userId), eq(companies.active, true), eq(companies.blocked, false)))
         .all()
-        .filter((c) => atsClients[c.ats]);
+        .filter((c) => atsClients[c.ats] && !agencies.has(normalizeCompanyName(c.name)));
       const boards = await mapWithConcurrency(targets, concurrency, syncCompany);
       await rescoreAll();
       return { boards };
@@ -231,7 +353,7 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
           ? [...new Set(changes.keywords.map((k) => k.trim()).filter(Boolean))]
           : current.keywords,
       };
-      writeSetting("fit", JSON.stringify(next));
+      writeSetting(FIT_SETTINGS, next);
       await rescoreAll();
       return next;
     },
@@ -248,9 +370,56 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
     /** Recomputes fit scores if the profile file (or settings) changed since they were last computed. */
     async refreshFitScores(): Promise<{ rescored: boolean }> {
       const { fingerprint } = await fitInputs();
-      if (fingerprint === readSetting("fit.scoredWith")) return { rescored: false };
+      if (fingerprint === readSetting<string | null>(FIT_SCORED_WITH, null)) return { rescored: false };
       await rescoreAll();
       return { rescored: true };
+    },
+
+    /**
+     * "+ Add job": stores a posting from a system the feed doesn't cover (Workday,
+     * iCIMS, company sites) under a manual Company. Manual Companies have no ATS
+     * client, so sync never fetches them and never marks their Jobs closed.
+     * Re-adding the same URL for the same Company updates the Job in place.
+     */
+    async addManualJob(input: ManualJobInput): Promise<{ id: number }> {
+      const name = input.company.trim();
+      const url = input.url.trim();
+      const title = input.title.trim();
+      if (!name || !url || !title || !input.description.trim()) {
+        throw new Error("Company, title, URL and description are required");
+      }
+      const now = ports.clock.now();
+      const added = db.transaction((tx) => {
+        const slug = manualSlug(name);
+        const company =
+          tx
+            .insert(companies)
+            .values({ userId, ats: "manual", slug, name, source: "manual" })
+            .onConflictDoNothing()
+            .returning({ id: companies.id })
+            .get() ??
+          tx
+            .select({ id: companies.id })
+            .from(companies)
+            .where(and(eq(companies.userId, userId), eq(companies.ats, "manual"), eq(companies.slug, slug)))
+            .get()!;
+        const fields = {
+          title,
+          location: input.location?.trim() ?? "",
+          remote: input.remote ?? false,
+          url,
+          description: input.description,
+          lastSeenAt: now,
+        };
+        return tx
+          .insert(jobs)
+          .values({ ...fields, userId, companyId: company.id, atsJobId: url, firstSeenAt: now })
+          .onConflictDoUpdate({ target: [jobs.companyId, jobs.atsJobId], set: fields })
+          .returning({ id: jobs.id })
+          .get();
+      });
+      await rescoreAll();
+      return added;
     },
 
     /** One Job with its full saved description, or null if it isn't this user's. */
@@ -269,13 +438,110 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
       return row ?? null;
     },
 
+    /**
+     * Saves a Job: creates its Application in Saved (logging the first StatusChange)
+     * and marks the Job saved. Saving an already-saved Job returns its existing Application.
+     */
+    async saveJob(jobId: number): Promise<ApplicationSummary> {
+      const job = db.select({ id: jobs.id }).from(jobs).where(and(eq(jobs.userId, userId), eq(jobs.id, jobId))).get();
+      if (!job) throw new Error(`Job ${jobId} not found`);
+      const now = ports.clock.now();
+      const id = db.transaction((tx) => {
+        const existing = tx.select({ id: applications.id }).from(applications).where(eq(applications.jobId, jobId)).get();
+        if (existing) return existing.id;
+        const created = tx
+          .insert(applications)
+          .values({ userId, jobId, status: "Saved", createdAt: now, updatedAt: now })
+          .returning({ id: applications.id })
+          .get();
+        tx.insert(statusChanges).values({ userId, applicationId: created.id, from: null, to: "Saved", at: now }).run();
+        tx.update(jobs).set({ triage: "saved" }).where(eq(jobs.id, jobId)).run();
+        return created.id;
+      });
+      return findApplication(id)!;
+    },
+
+    /**
+     * Moves an Application to `to` and logs the StatusChange at the Clock time.
+     * Throws InvalidTransitionError if the status machine forbids the move.
+     */
+    async changeStatus(applicationId: number, to: ApplicationStatus): Promise<ApplicationSummary> {
+      const current = findApplication(applicationId);
+      if (!current) throw new Error(`Application ${applicationId} not found`);
+      if (!canTransition(current.status, to)) throw new InvalidTransitionError(current.status, to);
+      const now = ports.clock.now();
+      db.transaction((tx) => {
+        tx.update(applications).set({ status: to, updatedAt: now }).where(eq(applications.id, applicationId)).run();
+        tx.insert(statusChanges).values({ userId, applicationId, from: current.status, to, at: now }).run();
+      });
+      return findApplication(applicationId)!;
+    },
+
+    /** One Application with its status history, or null if it isn't this user's. */
+    async getApplication(id: number): Promise<ApplicationDetail | null> {
+      const summary = findApplication(id);
+      if (!summary) return null;
+      const history = db
+        .select({ from: statusChanges.from, to: statusChanges.to, at: statusChanges.at })
+        .from(statusChanges)
+        .where(eq(statusChanges.applicationId, id))
+        .orderBy(asc(statusChanges.at), asc(statusChanges.id))
+        .all();
+      return { ...summary, history };
+    },
+
+    /** Applications grouped into one column per status, in status-machine order; most recently changed first. */
+    async listBoard(): Promise<BoardColumn[]> {
+      const rows = applicationSummaries()
+        .where(eq(applications.userId, userId))
+        .orderBy(desc(applications.updatedAt), desc(applications.id))
+        .all();
+      return APPLICATION_STATUSES.map((status) => ({
+        status,
+        applications: rows.filter((r) => r.status === status),
+      }));
+    },
+
+    /** Hides a Job from the Feed for good; re-syncs never resurface it. */
+    async dismissJob(id: number): Promise<void> {
+      db.update(jobs)
+        .set({ triage: "dismissed" })
+        .where(and(eq(jobs.userId, userId), eq(jobs.id, id)))
+        .run();
+    },
+
+    /** Hides every Job from this Company and stops polling its board. */
+    async blockCompany(companyId: number): Promise<void> {
+      db.update(companies)
+        .set({ blocked: true })
+        .where(and(eq(companies.userId, userId), eq(companies.id, companyId)))
+        .run();
+    },
+
+    /** Company names treated as staffing agencies; sync skips them. */
+    async getStaffingAgencyBlocklist(): Promise<string[]> {
+      return staffingAgencyBlocklist();
+    },
+
+    async setStaffingAgencyBlocklist(names: string[]): Promise<void> {
+      const cleaned = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
+      writeSetting(STAFFING_AGENCY_BLOCKLIST, cleaned);
+    },
+
     /** Open Jobs for the Feed, best fit first, then newest. */
     async listFeed(): Promise<FeedJob[]> {
       return db
         .select(feedColumns)
         .from(jobs)
         .innerJoin(companies, eq(jobs.companyId, companies.id))
-        .where(and(eq(jobs.userId, userId), eq(jobs.state, "open")))
+        .where(
+          and(
+            eq(jobs.userId, userId),
+            eq(jobs.state, "open"),
+            ne(jobs.triage, "dismissed"),
+            eq(companies.blocked, false),
+          ),
+        )
         .orderBy(desc(jobs.fitScore), desc(jobs.postedAt), desc(jobs.id))
         .all();
     },
@@ -283,6 +549,11 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
 }
 
 export type Crm = ReturnType<typeof createCrm>;
+
+/** Manual Companies are keyed by a normalised name so "Bigcorp" and "bigcorp " share one. */
+function manualSlug(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || name.toLowerCase();
+}
 
 async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const results = new Array<R>(items.length);
