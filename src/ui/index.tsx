@@ -46,3 +46,8 @@ export function MetaLabel({ items }: { items: Array<string | null | undefined | 
 function cx(...names: Array<string | undefined | false>) {
   return names.filter(Boolean).join(" ");
 }
+
+/** A filter chip: a pill link that is filled when active. */
+export function Chip({ active, className, ...props }: AnchorHTMLAttributes<HTMLAnchorElement> & { active?: boolean }) {
+  return <a className={cx("chip", active && "chip--active", className)} aria-current={active ? "true" : undefined} {...props} />;
+}
