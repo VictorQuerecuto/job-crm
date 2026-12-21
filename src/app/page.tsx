@@ -1,0 +1,73 @@
+import { ArrowUpRight } from "lucide-react";
+import type { FeedJob } from "@/core/crm";
+import { getCrm } from "@/server/crm";
+import { Card, MetaLabel, PillLink, StatusPill } from "@/ui";
+
+export const dynamic = "force-dynamic";
+
+/** Until Feed filters land (issue #5), show only the newest jobs. */
+const FEED_PAGE_SIZE = 100;
+
+export default async function FeedPage() {
+  const jobs = await getCrm().listFeed();
+  const shown = jobs.slice(0, FEED_PAGE_SIZE);
+  return (
+    <main className="page">
+      <header className="page-header">
+        <MetaLabel items={["Feed"]} />
+        <h1 className="page-title">Open roles</h1>
+        <p className="page-subtitle">Engineering jobs from the boards you follow, refreshed on every sync.</p>
+      </header>
+
+      <div className="stack">
+        <Card muted>
+          <div className="row spread">
+            <div>
+              <MetaLabel items={["Feed digest"]} />
+              <div className="digest__count">
+                {jobs.length} open {jobs.length === 1 ? "job" : "jobs"}
+              </div>
+            </div>
+            {jobs.length > shown.length && <MetaLabel items={[`Showing newest ${shown.length}`]} />}
+          </div>
+        </Card>
+
+        {jobs.length === 0 ? (
+          <Card>
+            <h2>No jobs yet</h2>
+            <p className="page-subtitle">
+              Run <code>npm run seed</code> and then <code>npm run sync</code> to fill the feed.
+            </p>
+          </Card>
+        ) : (
+          shown.map((job) => <JobCard key={job.id} job={job} />)
+        )}
+      </div>
+    </main>
+  );
+}
+
+function JobCard({ job }: { job: FeedJob }) {
+  return (
+    <Card as="article">
+      <div className="row spread">
+        <span className="job-card__company">{job.company}</span>
+        {job.remote && <StatusPill tone="info">Remote</StatusPill>}
+      </div>
+      <h3 className="job-card__title">{job.title}</h3>
+      <div className="row spread">
+        <MetaLabel items={[job.ats, job.location, job.postedAt && `Posted ${relativeDays(job.postedAt)}`]} />
+        <PillLink href={job.url}>
+          View posting <ArrowUpRight size={14} strokeWidth={1.5} />
+        </PillLink>
+      </div>
+    </Card>
+  );
+}
+
+function relativeDays(date: Date): string {
+  const days = Math.floor((Date.now() - date.getTime()) / 86_400_000);
+  if (days <= 0) return "today";
+  if (days === 1) return "1d ago";
+  return `${days}d ago`;
+}

@@ -1,0 +1,228 @@
+/* Design tokens: see "UI design" in docs/DESIGN.md. */
+:root {
+  --bg: #faf8f5;
+  --surface: #ffffff;
+  --surface-muted: #f3f0ea;
+  --border: rgba(28, 28, 28, 0.08);
+  --ink: #0b2833;
+  --text: #1c1c1c;
+  --text-muted: #6b6b6b;
+  --primary: #252525;
+  --primary-text: #faf8f5;
+  --success: #2f8a4c;
+  --success-soft: #e7f3ea;
+  --footer-dark: #15171b;
+
+  --font-serif: "Newsreader Variable", "Source Serif 4", Georgia, serif;
+  --font-sans: "Inter Variable", Inter, system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  --radius-card: 14px;
+  --radius-pill: 9999px;
+  --shadow-soft: 0 1px 2px rgba(28, 28, 28, 0.03);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 72px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-serif);
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.15;
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+
+a {
+  color: inherit;
+}
+
+.page {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-5);
+}
+
+.page-header {
+  margin-bottom: var(--space-6);
+}
+
+.page-title {
+  font-size: 48px;
+}
+
+.page-subtitle {
+  color: var(--text-muted);
+  margin: var(--space-2) 0 0;
+  font-size: 16px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.spread {
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+/* Base components (src/ui) */
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-soft);
+  padding: var(--space-5);
+}
+
+.card--muted {
+  background: var(--surface-muted);
+  box-shadow: none;
+}
+
+.meta-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.pill-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  border-radius: var(--radius-pill);
+  padding: 8px 18px;
+  font: 500 14px/1.2 var(--font-sans);
+  text-decoration: none;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 120ms ease;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pill-button--primary {
+  background: var(--primary);
+  color: var(--primary-text);
+}
+
+.pill-button--primary:hover {
+  background: #000;
+}
+
+.pill-button--secondary {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.pill-button--secondary:hover {
+  background: var(--surface-muted);
+}
+
+.pill-input {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  padding: 6px 6px 6px 22px;
+}
+
+.pill-input:focus-within {
+  border-color: rgba(28, 28, 28, 0.24);
+}
+
+.pill-input input {
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: 400 16px var(--font-sans);
+  color: var(--text);
+  padding: 10px 0;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-radius: var(--radius-pill);
+  padding: 2px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.status-pill--neutral {
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
+.status-pill--success {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.status-pill--info {
+  background: #e8eff2;
+  color: var(--ink);
+}
+
+/* Feed */
+
+.job-card__company {
+  color: var(--text-muted);
+  font-weight: 500;
+  font-size: 14px;
+}
+
+.job-card__title {
+  font-size: 22px;
+  margin: var(--space-1) 0 var(--space-3);
+}
+
+.digest__count {
+  font-family: var(--font-serif);
+  color: var(--ink);
+  font-size: 28px;
+  font-weight: 600;
+}
