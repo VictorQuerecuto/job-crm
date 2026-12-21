@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { realPorts } from "@/adapters";
+import { DEFAULT_RESUMES_DIR, realPorts } from "@/adapters";
 import { createCrm, type Crm } from "@/core/crm";
 import { openDatabase } from "@/core/db/client";
 
@@ -14,7 +14,7 @@ const globalForCrm = globalThis as unknown as { __jobCrm?: Crm };
 export function getCrm(): Crm {
   if (!globalForCrm.__jobCrm) {
     const { db } = openDatabase(databasePath());
-    globalForCrm.__jobCrm = createCrm({ db, ports: realPorts() });
+    globalForCrm.__jobCrm = createCrm({ db, ports: realPorts(), resumesDir: DEFAULT_RESUMES_DIR });
   }
   return globalForCrm.__jobCrm;
 }
