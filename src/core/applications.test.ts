@@ -101,8 +101,7 @@ describe("status machine", () => {
 });
 
 describe("closed Job", () => {
-  // Closing Jobs missing from a board lands in #4; enable once it is merged.
-  it.skip("shows on its Application once the posting leaves the board", async () => {
+  it("shows on its Application once the posting leaves the board", async () => {
     const { crm, http, jobId } = await crmWithJobs();
     const { id } = await crm.saveJob(jobId("Software Engineer - Full Stack"));
     expect((await crm.getApplication(id))!.jobState).toBe("open");

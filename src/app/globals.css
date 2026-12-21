@@ -227,6 +227,83 @@ a {
   font-weight: 600;
 }
 
+/* Triage (Feed card actions, Settings) */
+
+.textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: var(--space-3);
+  font: 400 15px/1.5 var(--font-sans);
+  color: var(--text);
+  resize: vertical;
+}
+
+.textarea:focus {
+  outline: 0;
+  border-color: rgba(28, 28, 28, 0.24);
+}
+
+.triage-actions {
+  display: inline-flex;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.job-card__title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.job-card__title a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Job detail */
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-5);
+  color: var(--text-muted);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.back-link:hover {
+  color: var(--text);
+}
+
+.job-detail__notice {
+  margin: 0 0 var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  border-radius: 10px;
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.job-detail__description {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.job-detail__description h1,
+.job-detail__description h2,
+.job-detail__description h3,
+.job-detail__description h4 {
+  font-size: 20px;
+  margin: var(--space-5) 0 var(--space-2);
+}
+
+.job-detail__description a {
+  color: var(--ink);
+}
+
 /* Add job form */
 
 .form {

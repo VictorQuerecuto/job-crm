@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { APPLICATION_STATUSES } from "../status";
 
 /**
@@ -22,6 +22,8 @@ export const companies = sqliteTable(
     active: integer("active", { mode: "boolean" }).notNull().default(true),
     lastPolledAt: timestamp("last_polled_at"),
     lastLiveAt: timestamp("last_live_at"),
+    /** Failed fetches in a row; reset by a successful fetch. Past the threshold the board goes inactive. */
+    consecutiveFailures: integer("consecutive_failures").notNull().default(0),
   },
   (t) => [uniqueIndex("companies_user_ats_slug").on(t.userId, t.ats, t.slug)],
 );
@@ -54,6 +56,17 @@ export const jobs = sqliteTable(
     uniqueIndex("jobs_company_ats_job_id").on(t.companyId, t.atsJobId),
     index("jobs_user_state").on(t.userId, t.state),
   ],
+);
+
+/** Per-user key/value Settings; `value` is JSON text. */
+export const settings = sqliteTable(
+  "settings",
+  {
+    userId: text("user_id").notNull(),
+    key: text("key").notNull(),
+    value: text("value").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.key] })],
 );
 
 export type Company = typeof companies.$inferSelect;
