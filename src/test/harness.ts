@@ -1,0 +1,40 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach } from "vitest";
+import { createCrm } from "@/core/crm";
+import { openDatabase } from "@/core/db/client";
+import {
+  FakeTailoringProvider,
+  FixedClock,
+  RecordingNotifier,
+  ReplayHttpClient,
+  TempFileSystem,
+} from "./fakes";
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+  while (cleanups.length) cleanups.pop()!();
+});
+
+/**
+ * A CRM core wired to a real, freshly migrated SQLite file in a temp dir,
+ * with a fake for every port. Cleaned up automatically after each test.
+ */
+export function createTestCrm() {
+  const dir = mkdtempSync(join(tmpdir(), "job-crm-test-"));
+  const database = openDatabase(join(dir, "test.db"));
+  const ports = {
+    http: new ReplayHttpClient(),
+    clock: new FixedClock(),
+    notifier: new RecordingNotifier(),
+    tailoring: new FakeTailoringProvider(),
+    fs: new TempFileSystem(dir),
+  };
+  const crm = createCrm({ db: database.db, ports });
+  cleanups.push(() => {
+    database.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return { crm, ...ports };
+}
