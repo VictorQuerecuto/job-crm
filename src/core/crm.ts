@@ -1,9 +1,10 @@
-import { and, desc, eq, ne, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, notInArray, sql } from "drizzle-orm";
 import { atsClients } from "./ats";
 import type { Db } from "./db/client";
-import { companies, jobs, settings, type Company } from "./db/schema";
+import { applications, companies, jobs, settings, statusChanges, type Company } from "./db/schema";
 import { passesLooseFilter } from "./loose-filter";
 import type { Ports } from "./ports";
+import { APPLICATION_STATUSES, canTransition, type ApplicationStatus } from "./status";
 
 /** v1 is single-user; every user-owned row is written with this id. */
 export const DEFAULT_USER_ID = "local";
@@ -54,6 +55,47 @@ export interface SyncReport {
   boards: BoardSyncResult[];
 }
 
+/** Thrown when a status change isn't allowed by the status machine (see ./status). */
+export class InvalidTransitionError extends Error {
+  constructor(
+    readonly from: ApplicationStatus,
+    readonly to: ApplicationStatus,
+  ) {
+    super(`Can't move an Application from ${from} to ${to}`);
+    this.name = "InvalidTransitionError";
+  }
+}
+
+/** An Application as shown on a board card. */
+export interface ApplicationSummary {
+  id: number;
+  jobId: number;
+  status: ApplicationStatus;
+  company: string;
+  title: string;
+  location: string;
+  url: string;
+  /** The Job's posting state; a closed Job shows a closed badge on its Application. */
+  jobState: "open" | "closed";
+  updatedAt: Date;
+}
+
+export interface StatusHistoryEntry {
+  from: ApplicationStatus | null;
+  to: ApplicationStatus;
+  at: Date;
+}
+
+export interface ApplicationDetail extends ApplicationSummary {
+  /** Every StatusChange, oldest first. The first entry (from null) is the save. */
+  history: StatusHistoryEntry[];
+}
+
+export interface BoardColumn {
+  status: ApplicationStatus;
+  applications: ApplicationSummary[];
+}
+
 export interface ManualJobInput {
   company: string;
   title: string;
@@ -86,6 +128,18 @@ const feedColumns = {
   url: jobs.url,
   postedAt: jobs.postedAt,
   firstSeenAt: jobs.firstSeenAt,
+};
+
+const applicationColumns = {
+  id: applications.id,
+  jobId: applications.jobId,
+  status: applications.status,
+  company: companies.name,
+  title: jobs.title,
+  location: jobs.location,
+  url: jobs.url,
+  jobState: jobs.state,
+  updatedAt: applications.updatedAt,
 };
 
 const SEEDABLE_ATS = ["greenhouse", "lever", "ashby"] as const;
@@ -171,6 +225,18 @@ export function createCrm({
         .run();
     });
     return { ...result, ok: true, stored: kept.length, deactivated: false };
+  }
+
+  function applicationSummaries() {
+    return db
+      .select(applicationColumns)
+      .from(applications)
+      .innerJoin(jobs, eq(applications.jobId, jobs.id))
+      .innerJoin(companies, eq(jobs.companyId, companies.id));
+  }
+
+  function findApplication(id: number): ApplicationSummary | null {
+    return applicationSummaries().where(and(eq(applications.userId, userId), eq(applications.id, id))).get() ?? null;
   }
 
   return {
@@ -263,6 +329,70 @@ export function createCrm({
         .where(and(eq(jobs.userId, userId), eq(jobs.id, id)))
         .get();
       return row ?? null;
+    },
+
+    /**
+     * Saves a Job: creates its Application in Saved (logging the first StatusChange)
+     * and marks the Job saved. Saving an already-saved Job returns its existing Application.
+     */
+    async saveJob(jobId: number): Promise<ApplicationSummary> {
+      const job = db.select({ id: jobs.id }).from(jobs).where(and(eq(jobs.userId, userId), eq(jobs.id, jobId))).get();
+      if (!job) throw new Error(`Job ${jobId} not found`);
+      const now = ports.clock.now();
+      const id = db.transaction((tx) => {
+        const existing = tx.select({ id: applications.id }).from(applications).where(eq(applications.jobId, jobId)).get();
+        if (existing) return existing.id;
+        const created = tx
+          .insert(applications)
+          .values({ userId, jobId, status: "Saved", createdAt: now, updatedAt: now })
+          .returning({ id: applications.id })
+          .get();
+        tx.insert(statusChanges).values({ userId, applicationId: created.id, from: null, to: "Saved", at: now }).run();
+        tx.update(jobs).set({ triage: "saved" }).where(eq(jobs.id, jobId)).run();
+        return created.id;
+      });
+      return findApplication(id)!;
+    },
+
+    /**
+     * Moves an Application to `to` and logs the StatusChange at the Clock time.
+     * Throws InvalidTransitionError if the status machine forbids the move.
+     */
+    async changeStatus(applicationId: number, to: ApplicationStatus): Promise<ApplicationSummary> {
+      const current = findApplication(applicationId);
+      if (!current) throw new Error(`Application ${applicationId} not found`);
+      if (!canTransition(current.status, to)) throw new InvalidTransitionError(current.status, to);
+      const now = ports.clock.now();
+      db.transaction((tx) => {
+        tx.update(applications).set({ status: to, updatedAt: now }).where(eq(applications.id, applicationId)).run();
+        tx.insert(statusChanges).values({ userId, applicationId, from: current.status, to, at: now }).run();
+      });
+      return findApplication(applicationId)!;
+    },
+
+    /** One Application with its status history, or null if it isn't this user's. */
+    async getApplication(id: number): Promise<ApplicationDetail | null> {
+      const summary = findApplication(id);
+      if (!summary) return null;
+      const history = db
+        .select({ from: statusChanges.from, to: statusChanges.to, at: statusChanges.at })
+        .from(statusChanges)
+        .where(eq(statusChanges.applicationId, id))
+        .orderBy(asc(statusChanges.at), asc(statusChanges.id))
+        .all();
+      return { ...summary, history };
+    },
+
+    /** Applications grouped into one column per status, in status-machine order; most recently changed first. */
+    async listBoard(): Promise<BoardColumn[]> {
+      const rows = applicationSummaries()
+        .where(eq(applications.userId, userId))
+        .orderBy(desc(applications.updatedAt), desc(applications.id))
+        .all();
+      return APPLICATION_STATUSES.map((status) => ({
+        status,
+        applications: rows.filter((r) => r.status === status),
+      }));
     },
 
     /** Hides a Job from the Feed for good; re-syncs never resurface it. */

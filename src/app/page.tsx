@@ -2,6 +2,7 @@ import { ArrowUpRight, Plus } from "lucide-react";
 import Link from "next/link";
 import type { FeedJob } from "@/core/crm";
 import { getCrm } from "@/server/crm";
+import { SaveJobButton } from "./applications/save-job-button";
 import { Card, MetaLabel, PillLink, StatusPill } from "@/ui";
 import { TriageButtons } from "./triage-buttons";
 
@@ -18,9 +19,12 @@ export default async function FeedPage() {
       <header className="page-header">
         <div className="row spread">
           <MetaLabel items={["Feed"]} />
-          <PillLink href="/jobs/new">
-            <Plus size={14} strokeWidth={1.5} /> Add job
-          </PillLink>
+          <div className="row">
+            <PillLink href="/applications">Board</PillLink>
+            <PillLink href="/jobs/new">
+              <Plus size={14} strokeWidth={1.5} /> Add job
+            </PillLink>
+          </div>
         </div>
         <h1 className="page-title">Open roles</h1>
         <p className="page-subtitle">Engineering jobs from the boards you follow, refreshed on every sync.</p>
@@ -72,6 +76,7 @@ function JobCard({ job }: { job: FeedJob }) {
           <PillLink href={job.url}>
             View posting <ArrowUpRight size={14} strokeWidth={1.5} />
           </PillLink>
+          <SaveJobButton jobId={job.id} />
         </div>
       </div>
     </Card>
