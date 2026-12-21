@@ -3,6 +3,7 @@ import { atsClients } from "./ats";
 import type { Db } from "./db/client";
 import { applications, companies, jobs, settings, statusChanges, type Company } from "./db/schema";
 import { passesLooseFilter } from "./loose-filter";
+import { createNotesAndContacts, type ContactEntry, type FollowUp, type NoteEntry } from "./notes-contacts";
 import type { Ports } from "./ports";
 import { APPLICATION_STATUSES, canTransition, type ApplicationStatus } from "./status";
 
@@ -67,7 +68,7 @@ export class InvalidTransitionError extends Error {
 }
 
 /** An Application as shown on a board card. */
-export interface ApplicationSummary {
+export interface ApplicationSummary extends FollowUp {
   id: number;
   jobId: number;
   status: ApplicationStatus;
@@ -89,6 +90,10 @@ export interface StatusHistoryEntry {
 export interface ApplicationDetail extends ApplicationSummary {
   /** Every StatusChange, oldest first. The first entry (from null) is the save. */
   history: StatusHistoryEntry[];
+  /** Notes on the timeline, oldest first. */
+  notes: NoteEntry[];
+  /** Linked Contacts, by name. */
+  contacts: ContactEntry[];
 }
 
 export interface BoardColumn {
@@ -140,6 +145,7 @@ const applicationColumns = {
   url: jobs.url,
   jobState: jobs.state,
   updatedAt: applications.updatedAt,
+  followUpOn: applications.followUpOn,
 };
 
 const SEEDABLE_ATS = ["greenhouse", "lever", "ashby"] as const;
@@ -227,6 +233,8 @@ export function createCrm({
     return { ...result, ok: true, stored: kept.length, deactivated: false };
   }
 
+  const crmLayer = createNotesAndContacts({ db, ports, userId });
+
   function applicationSummaries() {
     return db
       .select(applicationColumns)
@@ -235,11 +243,18 @@ export function createCrm({
       .innerJoin(companies, eq(jobs.companyId, companies.id));
   }
 
+  function toSummary({ followUpOn, ...row }: Omit<ApplicationSummary, keyof FollowUp> & { followUpOn: Date | null }): ApplicationSummary {
+    return { ...row, ...crmLayer.followUp(followUpOn) };
+  }
+
   function findApplication(id: number): ApplicationSummary | null {
-    return applicationSummaries().where(and(eq(applications.userId, userId), eq(applications.id, id))).get() ?? null;
+    const row = applicationSummaries().where(and(eq(applications.userId, userId), eq(applications.id, id))).get();
+    return row ? toSummary(row) : null;
   }
 
   return {
+    ...crmLayer.methods,
+
     /** Inserts seed Companies; already-known (ats, slug) pairs are left untouched. */
     async seedCompanies(rows: SeedCompany[]): Promise<{ inserted: number }> {
       const values = rows
@@ -380,7 +395,7 @@ export function createCrm({
         .where(eq(statusChanges.applicationId, id))
         .orderBy(asc(statusChanges.at), asc(statusChanges.id))
         .all();
-      return { ...summary, history };
+      return { ...summary, history, notes: crmLayer.notesFor(id), contacts: crmLayer.contactsFor(id) };
     },
 
     /** Applications grouped into one column per status, in status-machine order; most recently changed first. */
@@ -388,7 +403,8 @@ export function createCrm({
       const rows = applicationSummaries()
         .where(eq(applications.userId, userId))
         .orderBy(desc(applications.updatedAt), desc(applications.id))
-        .all();
+        .all()
+        .map(toSummary);
       return APPLICATION_STATUSES.map((status) => ({
         status,
         applications: rows.filter((r) => r.status === status),
