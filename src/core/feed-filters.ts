@@ -21,6 +21,10 @@ export interface FeedFilters {
   locations?: FeedLocation[];
   /** Keep jobs posted within this many days of now (first seen, if the ATS gave no posted date). */
   postedWithinDays?: number;
+  /** Keep jobs whose fit score is at least this (unscored jobs are dropped). */
+  minFit?: number;
+  /** Keep jobs first seen at or after this instant (e.g. by one sync). */
+  firstSeenSince?: Date;
 }
 
 interface FilterableJob {
@@ -29,6 +33,7 @@ interface FilterableJob {
   remote: boolean;
   postedAt: Date | null;
   firstSeenAt: Date;
+  fitScore?: number | null;
 }
 
 /**
@@ -54,6 +59,8 @@ export function matchesFeedFilters(job: FilterableJob, filters: FeedFilters, now
     const posted = (job.postedAt ?? job.firstSeenAt).getTime();
     if (posted < now.getTime() - filters.postedWithinDays * DAY_MS) return false;
   }
+  if (filters.minFit != null && (job.fitScore == null || job.fitScore < filters.minFit)) return false;
+  if (filters.firstSeenSince && job.firstSeenAt.getTime() < filters.firstSeenSince.getTime()) return false;
   return true;
 }
 
@@ -61,7 +68,10 @@ function clean(keywords: string[] | undefined): string[] {
   return (keywords ?? []).map((k) => k.trim().toLowerCase()).filter(Boolean);
 }
 
-/** Feed filters as URL search params: `q` include, `not` exclude (comma-separated), `loc` (repeated), `days`. */
+/**
+ * Feed filters as URL search params: `q` include, `not` exclude (comma-separated), `loc` (repeated), `days`,
+ * `fit` minimum fit score, `since` first-seen instant (ISO).
+ */
 export type FeedQuery = Record<string, string | string[] | undefined>;
 
 export function feedFiltersFromQuery(query: FeedQuery): FeedFilters {
@@ -74,6 +84,10 @@ export function feedFiltersFromQuery(query: FeedQuery): FeedFilters {
   if (locations.length) filters.locations = locations;
   const days = Number.parseInt(first(query.days) ?? "", 10);
   if (Number.isFinite(days) && days > 0) filters.postedWithinDays = days;
+  const fit = Number.parseInt(first(query.fit) ?? "", 10);
+  if (Number.isFinite(fit)) filters.minFit = fit;
+  const since = new Date(first(query.since) ?? "");
+  if (!Number.isNaN(since.getTime())) filters.firstSeenSince = since;
   return filters;
 }
 
@@ -83,6 +97,8 @@ export function feedFiltersToQuery(filters: FeedFilters): string {
   if (filters.exclude?.length) params.set("not", filters.exclude.join(","));
   for (const l of filters.locations ?? []) params.append("loc", l);
   if (filters.postedWithinDays) params.set("days", String(filters.postedWithinDays));
+  if (filters.minFit != null) params.set("fit", String(filters.minFit));
+  if (filters.firstSeenSince) params.set("since", filters.firstSeenSince.toISOString());
   return params.toString();
 }
 

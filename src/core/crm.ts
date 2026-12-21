@@ -3,7 +3,7 @@ import { and, asc, desc, eq, ne, notInArray, sql } from "drizzle-orm";
 import { atsClients } from "./ats";
 import type { Db } from "./db/client";
 import { applications, companies, feedVisits, jobs, savedViews, settings, statusChanges, type Company } from "./db/schema";
-import { type FeedFilters, matchesFeedFilters } from "./feed-filters";
+import { type FeedFilters, feedFiltersToQuery, matchesFeedFilters } from "./feed-filters";
 import { combineKeywords, fitScore, profileKeywords, type Keyword } from "./fit-score";
 import { importResumes, type ImportReport } from "./import-resumes";
 import { passesLooseFilter } from "./loose-filter";
@@ -68,6 +68,8 @@ export interface BoardSyncResult {
 
 export interface SyncReport {
   boards: BoardSyncResult[];
+  /** New Jobs from this sync at or above the fit threshold, and the Feed link showing them. */
+  newMatches: { count: number; href: string };
 }
 
 /** Fit-score settings. */
@@ -82,6 +84,20 @@ export interface FitSettings {
 export type Profile =
   | { ok: true; path: string; markdown: string; keywords: Keyword[] }
   | { ok: false; path: string; error: string };
+
+/** Settings for the post-sync high-fit notification. */
+export interface NotificationSettings {
+  /** New Jobs with a fit score at or above this (0–100) count as matches. */
+  fitThreshold: number;
+}
+
+export const DEFAULT_FIT_THRESHOLD = 70;
+const NOTIFICATION_SETTINGS = "notifications";
+
+export interface SyncOptions {
+  /** Scheduled syncs pass true: afterwards, one Notification reports new Jobs at or above the fit threshold. */
+  notify?: boolean;
+}
 
 const FIT_SETTINGS = "fit";
 const FIT_SCORED_WITH = "fit.scoredWith";
@@ -217,6 +233,13 @@ export function createCrm({
       .run();
   }
 
+  function loadNotificationSettings(): NotificationSettings {
+    return {
+      fitThreshold: DEFAULT_FIT_THRESHOLD,
+      ...readSetting<Partial<NotificationSettings>>(NOTIFICATION_SETTINGS, {}),
+    };
+  }
+
   function loadFitSettings(): FitSettings {
     return { ...DEFAULT_FIT_SETTINGS, ...readSetting<Partial<FitSettings>>(FIT_SETTINGS, {}) };
   }
@@ -316,6 +339,32 @@ export function createCrm({
     return { ...result, ok: true, stored: kept.length, deactivated: false };
   }
 
+  function feedJobs(filters: FeedFilters): FeedJob[] {
+    const rows = db
+      .select(feedColumns)
+      .from(jobs)
+      .innerJoin(companies, eq(jobs.companyId, companies.id))
+      .where(
+        and(
+          eq(jobs.userId, userId),
+          eq(jobs.state, "open"),
+          ne(jobs.triage, "dismissed"),
+          eq(companies.blocked, false),
+        ),
+      )
+      .orderBy(desc(jobs.fitScore), desc(jobs.postedAt), desc(jobs.id))
+      .all();
+    const now = ports.clock.now();
+    const lastVisit = db
+      .select({ at: feedVisits.lastVisitAt })
+      .from(feedVisits)
+      .where(eq(feedVisits.userId, userId))
+      .get()?.at;
+    return rows
+      .filter((job) => matchesFeedFilters(job, filters, now))
+      .map((job) => ({ ...job, isNew: !lastVisit || job.firstSeenAt > lastVisit }));
+  }
+
   const crmLayer = createNotesAndContacts({ db, ports, userId });
 
   function applicationSummaries() {
@@ -362,7 +411,8 @@ export function createCrm({
      * Open Jobs a successful fetch no longer lists are closed; failed fetches close nothing,
      * and a board failing `inactiveAfterFailures` times in a row is marked inactive.
      */
-    async sync(): Promise<SyncReport> {
+    async sync(options: SyncOptions = {}): Promise<SyncReport> {
+      const startedAt = ports.clock.now();
       const agencies = new Set(staffingAgencyBlocklist().map(normalizeCompanyName));
       const targets = db
         .select()
@@ -372,7 +422,35 @@ export function createCrm({
         .filter((c) => atsClients[c.ats] && !agencies.has(normalizeCompanyName(c.name)));
       const boards = await mapWithConcurrency(targets, concurrency, syncCompany);
       await rescoreAll();
-      return { boards };
+      const matchFilters: FeedFilters = { minFit: loadNotificationSettings().fitThreshold, firstSeenSince: startedAt };
+      const newMatches = { count: feedJobs(matchFilters).length, href: `/?${feedFiltersToQuery(matchFilters)}` };
+      if (options.notify && newMatches.count > 0) {
+        await ports.notifier.notify({
+          title: `${newMatches.count} new ${newMatches.count === 1 ? "match" : "matches"}`,
+          body: `Jobs at or above fit ${matchFilters.minFit} from today's sync.`,
+          url: newMatches.href,
+        });
+      }
+      return { boards, newMatches };
+    },
+
+    /** New Jobs first seen since local midnight at or above the fit threshold, for the Feed's digest card. */
+    async getMatchesDigest(): Promise<{ count: number; threshold: number; href: string }> {
+      const midnight = ports.clock.now();
+      midnight.setHours(0, 0, 0, 0);
+      const filters: FeedFilters = { minFit: loadNotificationSettings().fitThreshold, firstSeenSince: midnight };
+      return { count: feedJobs(filters).length, threshold: filters.minFit!, href: `/?${feedFiltersToQuery(filters)}` };
+    },
+
+    async getNotificationSettings(): Promise<NotificationSettings> {
+      return loadNotificationSettings();
+    },
+
+    async updateNotificationSettings(changes: Partial<NotificationSettings>): Promise<NotificationSettings> {
+      const next = { ...loadNotificationSettings(), ...changes };
+      next.fitThreshold = Math.min(100, Math.max(0, Math.round(Number(next.fitThreshold) || 0)));
+      writeSetting(NOTIFICATION_SETTINGS, next);
+      return next;
     },
 
     async getFitSettings(): Promise<FitSettings> {
@@ -579,29 +657,7 @@ export function createCrm({
 
     /** Open Jobs for the Feed matching `filters`, best fit first, then newest. */
     async listFeed(filters: FeedFilters = {}): Promise<FeedJob[]> {
-      const rows = db
-        .select(feedColumns)
-        .from(jobs)
-        .innerJoin(companies, eq(jobs.companyId, companies.id))
-        .where(
-          and(
-            eq(jobs.userId, userId),
-            eq(jobs.state, "open"),
-            ne(jobs.triage, "dismissed"),
-            eq(companies.blocked, false),
-          ),
-        )
-        .orderBy(desc(jobs.fitScore), desc(jobs.postedAt), desc(jobs.id))
-        .all();
-      const now = ports.clock.now();
-      const lastVisit = db
-        .select({ at: feedVisits.lastVisitAt })
-        .from(feedVisits)
-        .where(eq(feedVisits.userId, userId))
-        .get()?.at;
-      return rows
-        .filter((job) => matchesFeedFilters(job, filters, now))
-        .map((job) => ({ ...job, isNew: !lastVisit || job.firstSeenAt > lastVisit }));
+      return feedJobs(filters);
     },
 
     /** Records a Feed visit now; Jobs first seen up to now stop being marked new. */
