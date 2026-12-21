@@ -495,3 +495,114 @@ a {
   flex: 1;
   font-weight: 500;
 }
+
+/* Follow-ups, Notes and Contacts */
+
+.follow-up-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 3px 10px;
+}
+
+.follow-up-pill--due {
+  background: #fbecd3;
+  color: #8a4b00;
+}
+
+/* A due card gets a warm accent edge so it stands out in its column. */
+.application-card--due > .card {
+  border-color: #e8b86a;
+  box-shadow: inset 3px 0 0 #e8b86a;
+}
+
+.application-card__follow-up {
+  margin-top: var(--space-2);
+}
+
+.timeline__note {
+  flex: 1;
+  white-space: pre-wrap;
+}
+
+.timeline__dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.crm-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.crm-form input,
+.crm-form textarea,
+.crm-form select {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  font: 400 14px var(--font-sans);
+  color: var(--text);
+  padding: 8px 12px;
+  min-width: 0;
+}
+
+.crm-form textarea {
+  flex: 1 1 100%;
+  min-height: 72px;
+  resize: vertical;
+}
+
+.crm-form input {
+  flex: 1 1 160px;
+}
+
+.contact-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.contact-list__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--border);
+}
+
+.contact-list__row:first-child {
+  border-top: 0;
+}
+
+.contact-list__name {
+  font-weight: 500;
+}
+
+.contact-list__links {
+  display: flex;
+  gap: var(--space-3);
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.muted-text {
+  color: var(--text-muted);
+  font-size: 14px;
+}
