@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ApplicationSummary } from "@/core/crm";
 import { getCrm } from "@/server/crm";
 import { Card, MetaLabel, PillLink, StatusPill } from "@/ui";
+import { FollowUpPill } from "./follow-up-pill";
 import { StatusForm } from "./status-form";
 
 export const dynamic = "force-dynamic";
@@ -41,18 +42,25 @@ export default async function BoardPage() {
 
 function ApplicationCard({ application: a }: { application: ApplicationSummary }) {
   return (
-    <Card as="article">
-      <div className="row spread">
-        <span className="job-card__company">{a.company}</span>
-        {a.jobState === "closed" && <StatusPill>Job closed</StatusPill>}
-      </div>
-      <h3 className="application-card__title">
-        <Link href={`/applications/${a.id}`}>{a.title}</Link>
-      </h3>
-      <MetaLabel items={[a.location]} />
-      <div className="application-card__actions">
-        <StatusForm applicationId={a.id} status={a.status} />
-      </div>
-    </Card>
+    <div className={a.followUpDue ? "application-card--due" : undefined}>
+      <Card as="article">
+        <div className="row spread">
+          <span className="job-card__company">{a.company}</span>
+          {a.jobState === "closed" && <StatusPill>Job closed</StatusPill>}
+        </div>
+        <h3 className="application-card__title">
+          <Link href={`/applications/${a.id}`}>{a.title}</Link>
+        </h3>
+        <MetaLabel items={[a.location]} />
+        {a.followUpOn && (
+          <div className="application-card__follow-up">
+            <FollowUpPill followUpOn={a.followUpOn} followUpDue={a.followUpDue} />
+          </div>
+        )}
+        <div className="application-card__actions">
+          <StatusForm applicationId={a.id} status={a.status} />
+        </div>
+      </Card>
+    </div>
   );
 }
