@@ -701,3 +701,52 @@ a {
   color: var(--text-muted);
   font-size: 14px;
 }
+
+/* Tailoring panel on the Application page */
+
+.tailoring__notice,
+.tailoring__bridge {
+  margin: var(--space-4) 0 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: 10px;
+  background: var(--surface-muted);
+  font-size: 14px;
+}
+
+.tailoring__bridge {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.tailoring__empty {
+  margin: var(--space-3) 0 0;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.tailoring__bridge .tailoring__empty {
+  margin: 0;
+}
+
+.tailoring__resume {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.tailoring__path {
+  flex: 1;
+  font-weight: 500;
+  word-break: break-all;
+}
+
+.tailoring__gaps {
+  margin-top: var(--space-4);
+}
+
+.tailoring__gaps ul {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
+}

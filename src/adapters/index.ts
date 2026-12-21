@@ -8,10 +8,11 @@ import type {
   Notification,
   Notifier,
   Ports,
-  TailoringProvider,
-  TailoringResult,
 } from "@/core/ports";
 import { MacNotifier } from "./mac-notifier";
+import { ClaudeCodeProvider } from "./claude-code";
+
+export { ClaudeCodeProvider, DEFAULT_RESUMES_DIR } from "./claude-code";
 
 /**
  * fetch()-based HttpClient with a per-host rate limit: requests to the same
@@ -51,13 +52,6 @@ export class ConsoleNotifier implements Notifier {
   }
 }
 
-/** Placeholder until ClaudeCodeProvider lands (issue #11). */
-export class UnavailableTailoringProvider implements TailoringProvider {
-  async tailor(): Promise<TailoringResult> {
-    return { ok: false, error: "Tailoring is not set up yet." };
-  }
-}
-
 export class NodeFileSystem implements FileSystem {
   readText(path: string) {
     return readFile(path, "utf8");
@@ -79,7 +73,7 @@ export function realPorts(): Ports {
     http: new FetchHttpClient(),
     clock: systemClock,
     notifier: process.platform === "darwin" ? new MacNotifier() : new ConsoleNotifier(),
-    tailoring: new UnavailableTailoringProvider(),
+    tailoring: new ClaudeCodeProvider(),
     fs: new NodeFileSystem(),
   };
 }

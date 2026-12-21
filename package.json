@@ -10,6 +10,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:smoke": "SMOKE=1 vitest run smoke",
+    "test:smoke:tailoring": "SMOKE_TAILORING=1 vitest run claude-code.smoke",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "seed": "tsx scripts/seed.ts",

@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, ne, notInArray, sql } from "drizzle-orm";
 import { atsClients } from "./ats";
@@ -7,8 +8,9 @@ import { type FeedFilters, feedFiltersToQuery, matchesFeedFilters } from "./feed
 import { combineKeywords, fitScore, profileKeywords, type Keyword } from "./fit-score";
 import { importResumes, type ImportReport } from "./import-resumes";
 import { passesLooseFilter } from "./loose-filter";
+import { buildTailoringPrompt, isResumeFileFor } from "./tailoring";
 import { createNotesAndContacts, type ContactEntry, type FollowUp, type NoteEntry } from "./notes-contacts";
-import type { Ports } from "./ports";
+import type { Ports, TailoringRequest, TailoringResult } from "./ports";
 import { APPLICATION_STATUSES, canTransition, type ApplicationStatus } from "./status";
 
 /** v1 is single-user; every user-owned row is written with this id. */
@@ -145,6 +147,17 @@ export interface ApplicationDetail extends ApplicationSummary {
   notes: NoteEntry[];
   /** Linked Contacts, by name. */
   contacts: ContactEntry[];
+  /** Posting requirements the tailored resume couldn't truthfully cover. */
+  gaps: string[];
+  /** Why the last tailoring run failed, or null. While set, the manual bridge is offered. */
+  tailoringError: string | null;
+}
+
+export interface TailoringStarted {
+  /** The Application, now in Tailoring. */
+  application: ApplicationSummary;
+  /** Settles once the provider has finished and the Application is back in Saved. Never rejects. */
+  finished: Promise<ApplicationDetail>;
 }
 
 export interface BoardColumn {
@@ -171,6 +184,14 @@ export interface CrmDeps {
   inactiveAfterFailures?: number;
   /** Master profile used when Settings doesn't name one. */
   defaultProfilePath: string;
+  /** Folder the tailor-resume skill saves PDFs to; the manual bridge watches it. */
+  resumesDir?: string;
+}
+
+export interface ResumeLinkResult {
+  /** Path of the PDF that was linked, or null if no new matching PDF was found. */
+  linked: string | null;
+  application: ApplicationDetail;
 }
 
 export const DEFAULT_INACTIVE_AFTER_FAILURES = 7;
@@ -214,6 +235,7 @@ export function createCrm({
   userId = DEFAULT_USER_ID,
   concurrency = 4,
   inactiveAfterFailures = DEFAULT_INACTIVE_AFTER_FAILURES,
+  resumesDir = "Resumes",
   defaultProfilePath,
 }: CrmDeps) {
   function readSetting<T>(key: string, fallback: T): T {
@@ -389,6 +411,71 @@ export function createCrm({
     filters: JSON.parse(row.filters) as FeedFilters,
   });
   const viewColumns = { id: savedViews.id, name: savedViews.name, filters: savedViews.filters };
+
+  function moveStatus(applicationId: number, from: ApplicationStatus, to: ApplicationStatus, set: Partial<typeof applications.$inferInsert> = {}) {
+    const now = ports.clock.now();
+    db.transaction((tx) => {
+      tx.update(applications).set({ ...set, status: to, updatedAt: now }).where(eq(applications.id, applicationId)).run();
+      tx.insert(statusChanges).values({ userId, applicationId, from, to, at: now }).run();
+    });
+  }
+
+  function tailoringRequest(applicationId: number): TailoringRequest {
+    return db
+      .select({ company: companies.name, title: jobs.title, url: jobs.url, description: jobs.description })
+      .from(applications)
+      .innerJoin(jobs, eq(applications.jobId, jobs.id))
+      .innerJoin(companies, eq(jobs.companyId, companies.id))
+      .where(eq(applications.id, applicationId))
+      .get()!;
+  }
+
+  async function getApplication(id: number): Promise<ApplicationDetail | null> {
+    const summary = findApplication(id);
+    if (!summary) return null;
+    const extra = db
+      .select({
+        appliedAt: applications.appliedAt,
+        resumePdfPath: applications.resumePdfPath,
+        gaps: applications.tailoringGaps,
+        tailoringError: applications.tailoringError,
+      })
+      .from(applications)
+      .where(eq(applications.id, id))
+      .get()!;
+    const history = db
+      .select({ from: statusChanges.from, to: statusChanges.to, at: statusChanges.at })
+      .from(statusChanges)
+      .where(eq(statusChanges.applicationId, id))
+      .orderBy(asc(statusChanges.at), asc(statusChanges.id))
+      .all();
+    return {
+      ...summary,
+      ...extra,
+      gaps: extra.gaps ? (JSON.parse(extra.gaps) as string[]) : [],
+      history,
+      notes: crmLayer.notesFor(id),
+      contacts: crmLayer.contactsFor(id),
+    };
+  }
+
+  async function finishTailoring(applicationId: number, run: Promise<TailoringResult>): Promise<ApplicationDetail> {
+    let result: TailoringResult;
+    try {
+      result = await run;
+    } catch (error) {
+      result = { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+    moveStatus(
+      applicationId,
+      "Tailoring",
+      "Saved",
+      result.ok
+        ? { resumePdfPath: result.pdfPath, tailoringGaps: JSON.stringify(result.gaps), tailoringError: null }
+        : { tailoringError: result.error || "Tailoring failed" },
+    );
+    return (await getApplication(applicationId))!;
+  }
 
   return {
     ...crmLayer.methods,
@@ -599,21 +686,63 @@ export function createCrm({
     },
 
     /** One Application with its status history, or null if it isn't this user's. */
-    async getApplication(id: number): Promise<ApplicationDetail | null> {
-      const summary = findApplication(id);
-      if (!summary) return null;
-      const extra = db
-        .select({ appliedAt: applications.appliedAt, resumePdfPath: applications.resumePdfPath })
-        .from(applications)
-        .where(eq(applications.id, id))
-        .get()!;
-      const history = db
-        .select({ from: statusChanges.from, to: statusChanges.to, at: statusChanges.at })
-        .from(statusChanges)
-        .where(eq(statusChanges.applicationId, id))
-        .orderBy(asc(statusChanges.at), asc(statusChanges.id))
-        .all();
-      return { ...summary, ...extra, history, notes: crmLayer.notesFor(id), contacts: crmLayer.contactsFor(id) };
+    getApplication,
+
+    /** Manual bridge: the prompt to paste into Claude Code when a tailoring run fails. */
+    async manualTailoringPrompt(applicationId: number): Promise<string> {
+      if (!findApplication(applicationId)) throw new Error(`Application ${applicationId} not found`);
+      return buildTailoringPrompt(tailoringRequest(applicationId), { resumesDir });
+    },
+
+    /**
+     * Manual bridge: looks in the Resumes folder for a PDF named for this
+     * Application's Company that was written since tailoring last started (or
+     * since the save), and links the newest one. Called repeatedly while the
+     * bridge is open, so finding nothing is a normal outcome.
+     */
+    async linkResumeFromFolder(applicationId: number): Promise<ResumeLinkResult> {
+      const application = await getApplication(applicationId);
+      if (!application) throw new Error(`Application ${applicationId} not found`);
+      const since = [...application.history].reverse().find((h) => h.to === "Tailoring")?.at ?? application.history[0].at;
+      let files: string[];
+      try {
+        files = await ports.fs.list(resumesDir);
+      } catch {
+        return { linked: null, application };
+      }
+      const candidates = await Promise.all(
+        files
+          .filter((f) => isResumeFileFor(f, application.company))
+          .map(async (f) => {
+            const path = join(resumesDir, f);
+            return { path, modifiedAt: await ports.fs.modifiedAt(path) };
+          }),
+      );
+      const newest = candidates
+        .filter((c) => c.modifiedAt >= since)
+        .sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime())[0];
+      if (!newest) return { linked: null, application };
+      db.update(applications)
+        .set({ resumePdfPath: newest.path, tailoringGaps: null, tailoringError: null, updatedAt: ports.clock.now() })
+        .where(eq(applications.id, applicationId))
+        .run();
+      return { linked: newest.path, application: (await getApplication(applicationId))! };
+    },
+
+    /**
+     * Tailor: moves a Saved Application to Tailoring and runs the TailoringProvider
+     * in the background on the stored job description. Success links the PDF and
+     * gaps; failure records the error (offering the manual bridge). Either way the
+     * Application returns to Saved, so tailoring can be re-run.
+     * Throws InvalidTransitionError unless the Application is in Saved.
+     */
+    async startTailoring(applicationId: number): Promise<TailoringStarted> {
+      const current = findApplication(applicationId);
+      if (!current) throw new Error(`Application ${applicationId} not found`);
+      if (current.status !== "Saved") throw new InvalidTransitionError(current.status, "Tailoring");
+      moveStatus(applicationId, "Saved", "Tailoring", { tailoringError: null });
+      const run = Promise.resolve().then(() => ports.tailoring.tailor(tailoringRequest(applicationId)));
+      return { application: findApplication(applicationId)!, finished: finishTailoring(applicationId, run) };
     },
 
     /** Applications grouped into one column per status, in status-machine order; most recently changed first. */

@@ -6,6 +6,7 @@ import { Card, MetaLabel, PillButton, PillLink, StatusPill } from "@/ui";
 import { addNote, createAndLinkContact, linkContact, setFollowUp, unlinkContact } from "../crm-actions";
 import { FollowUpPill } from "../follow-up-pill";
 import { StatusForm } from "../status-form";
+import { TailoringPanel } from "../tailoring/tailoring-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,8 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
             </PillLink>
           </div>
         </Card>
+
+        <TailoringPanel application={application} />
 
         <Card as="section">
           <h2 className="section-title">Follow-up</h2>

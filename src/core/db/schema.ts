@@ -84,6 +84,10 @@ export const applications = sqliteTable(
       .references(() => jobs.id),
     status: text("status", { enum: APPLICATION_STATUSES }).notNull(),
     resumePdfPath: text("resume_pdf_path"),
+    /** JSON array of posting requirements the tailored resume couldn't cover. */
+    tailoringGaps: text("tailoring_gaps"),
+    /** Why the last tailoring run failed; cleared when a run starts. */
+    tailoringError: text("tailoring_error"),
     appliedAt: timestamp("applied_at"),
     followUpOn: timestamp("follow_up_on"),
     createdAt: timestamp("created_at").notNull(),
