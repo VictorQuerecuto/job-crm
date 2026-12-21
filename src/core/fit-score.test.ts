@@ -100,4 +100,26 @@ describe("fit score", () => {
     const after = scoresByTitle(await crm.listFeed());
     expect(after[UNRELATED.title]!).toBeGreaterThan(before[UNRELATED.title]!);
   });
+
+  it("recomputes scores when the profile file changes", async () => {
+    const { crm, fs } = await syncedCrm([MATCHING, UNRELATED]);
+    const before = scoresByTitle(await crm.listFeed());
+
+    await fs.writeText("master-profile.md", "# Profile\n\n## Skills\n- Mobile: Swift, SwiftUI, iOS\n");
+    await crm.refreshFitScores();
+
+    const after = scoresByTitle(await crm.listFeed());
+    expect(after[UNRELATED.title]!).toBeGreaterThan(before[UNRELATED.title]!);
+    expect(after[MATCHING.title]!).toBeLessThan(before[MATCHING.title]!);
+  });
+
+  it("reads the profile from the path set in Settings", async () => {
+    const { crm, fs } = await syncedCrm([MATCHING, UNRELATED]);
+    await fs.writeText("other/profile.md", "# Profile\n\n## Skills\n- Mobile: Swift, SwiftUI, iOS\n");
+
+    await crm.updateFitSettings({ profilePath: "other/profile.md" });
+
+    const feed = await crm.listFeed();
+    expect(feed[0]!.title).toBe(UNRELATED.title);
+  });
 });

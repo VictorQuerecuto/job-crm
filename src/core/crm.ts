@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import { atsClients } from "./ats";
 import type { Db } from "./db/client";
@@ -90,13 +91,35 @@ const SEEDABLE_ATS = ["greenhouse", "lever", "ashby"] as const;
  * thin callers. Outside systems are reached only through the injected ports.
  */
 export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4, defaultProfilePath }: CrmDeps) {
-  function loadFitSettings(): FitSettings {
+  function readSetting(key: string): string | null {
     const row = db
       .select({ value: settings.value })
       .from(settings)
-      .where(and(eq(settings.userId, userId), eq(settings.key, "fit")))
+      .where(and(eq(settings.userId, userId), eq(settings.key, key)))
       .get();
-    return row ? { ...DEFAULT_FIT_SETTINGS, ...(JSON.parse(row.value) as Partial<FitSettings>) } : DEFAULT_FIT_SETTINGS;
+    return row?.value ?? null;
+  }
+
+  function writeSetting(key: string, value: string): void {
+    db.insert(settings)
+      .values({ userId, key, value })
+      .onConflictDoUpdate({ target: [settings.userId, settings.key], set: { value } })
+      .run();
+  }
+
+  function loadFitSettings(): FitSettings {
+    const value = readSetting("fit");
+    return value ? { ...DEFAULT_FIT_SETTINGS, ...(JSON.parse(value) as Partial<FitSettings>) } : DEFAULT_FIT_SETTINGS;
+  }
+
+  /** What the current scores were computed from, so a changed profile file can be detected. */
+  async function fitInputs() {
+    const fit = loadFitSettings();
+    const profile = await readProfile(fit);
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify([profilePath(fit), profile, fit.keywords]))
+      .digest("hex");
+    return { fit, profile, fingerprint };
   }
 
   function profilePath(fit: FitSettings): string {
@@ -114,8 +137,7 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
 
   /** Recomputes the fit score of every one of this user's Jobs. */
   async function rescoreAll(): Promise<void> {
-    const fit = loadFitSettings();
-    const profile = await readProfile(fit);
+    const { fit, profile, fingerprint } = await fitInputs();
     const keywords = combineKeywords(profile ? profileKeywords(profile) : [], fit.keywords);
     const rows = db
       .select({ id: jobs.id, title: jobs.title, description: jobs.description })
@@ -127,6 +149,7 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
         tx.update(jobs).set({ fitScore: fitScore(keywords, row) }).where(eq(jobs.id, row.id)).run();
       }
     });
+    writeSetting("fit.scoredWith", fingerprint);
   }
 
   async function syncCompany(company: Company): Promise<BoardSyncResult> {
@@ -203,13 +226,17 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
           ? [...new Set(changes.keywords.map((k) => k.trim()).filter(Boolean))]
           : current.keywords,
       };
-      const value = JSON.stringify(next);
-      db.insert(settings)
-        .values({ userId, key: "fit", value })
-        .onConflictDoUpdate({ target: [settings.userId, settings.key], set: { value } })
-        .run();
+      writeSetting("fit", JSON.stringify(next));
       await rescoreAll();
       return next;
+    },
+
+    /** Recomputes fit scores if the profile file (or settings) changed since they were last computed. */
+    async refreshFitScores(): Promise<{ rescored: boolean }> {
+      const { fingerprint } = await fitInputs();
+      if (fingerprint === readSetting("fit.scoredWith")) return { rescored: false };
+      await rescoreAll();
+      return { rescored: true };
     },
 
     /** One Job with its full saved description, or null if it isn't this user's. */
