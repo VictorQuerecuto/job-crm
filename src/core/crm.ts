@@ -1,8 +1,10 @@
+import { join } from "node:path";
 import { and, asc, desc, eq, ne, notInArray, sql } from "drizzle-orm";
 import { atsClients } from "./ats";
 import type { Db } from "./db/client";
 import { applications, companies, jobs, settings, statusChanges, type Company } from "./db/schema";
 import { passesLooseFilter } from "./loose-filter";
+import { buildTailoringPrompt, isResumeFileFor } from "./tailoring";
 import type { Ports, TailoringRequest, TailoringResult } from "./ports";
 import { APPLICATION_STATUSES, canTransition, type ApplicationStatus } from "./status";
 
@@ -126,6 +128,14 @@ export interface CrmDeps {
   concurrency?: number;
   /** Consecutive failed fetches after which a board is marked inactive and no longer synced. */
   inactiveAfterFailures?: number;
+  /** Folder the tailor-resume skill saves PDFs to; the manual bridge watches it. */
+  resumesDir?: string;
+}
+
+export interface ResumeLinkResult {
+  /** Path of the PDF that was linked, or null if no new matching PDF was found. */
+  linked: string | null;
+  application: ApplicationDetail;
 }
 
 export const DEFAULT_INACTIVE_AFTER_FAILURES = 7;
@@ -167,6 +177,7 @@ export function createCrm({
   userId = DEFAULT_USER_ID,
   concurrency = 4,
   inactiveAfterFailures = DEFAULT_INACTIVE_AFTER_FAILURES,
+  resumesDir = "Resumes",
 }: CrmDeps) {
   function readSetting<T>(key: string, fallback: T): T {
     const row = db
@@ -448,6 +459,47 @@ export function createCrm({
 
     /** One Application with its status history, or null if it isn't this user's. */
     getApplication,
+
+    /** Manual bridge: the prompt to paste into Claude Code when a tailoring run fails. */
+    async manualTailoringPrompt(applicationId: number): Promise<string> {
+      if (!findApplication(applicationId)) throw new Error(`Application ${applicationId} not found`);
+      return buildTailoringPrompt(tailoringRequest(applicationId), { resumesDir });
+    },
+
+    /**
+     * Manual bridge: looks in the Resumes folder for a PDF named for this
+     * Application's Company that was written since tailoring last started (or
+     * since the save), and links the newest one. Called repeatedly while the
+     * bridge is open, so finding nothing is a normal outcome.
+     */
+    async linkResumeFromFolder(applicationId: number): Promise<ResumeLinkResult> {
+      const application = await getApplication(applicationId);
+      if (!application) throw new Error(`Application ${applicationId} not found`);
+      const since = [...application.history].reverse().find((h) => h.to === "Tailoring")?.at ?? application.history[0].at;
+      let files: string[];
+      try {
+        files = await ports.fs.list(resumesDir);
+      } catch {
+        return { linked: null, application };
+      }
+      const candidates = await Promise.all(
+        files
+          .filter((f) => isResumeFileFor(f, application.company))
+          .map(async (f) => {
+            const path = join(resumesDir, f);
+            return { path, modifiedAt: await ports.fs.modifiedAt(path) };
+          }),
+      );
+      const newest = candidates
+        .filter((c) => c.modifiedAt >= since)
+        .sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime())[0];
+      if (!newest) return { linked: null, application };
+      db.update(applications)
+        .set({ resumePdfPath: newest.path, tailoringGaps: null, tailoringError: null, updatedAt: ports.clock.now() })
+        .where(eq(applications.id, applicationId))
+        .run();
+      return { linked: newest.path, application: (await getApplication(applicationId))! };
+    },
 
     /**
      * Tailor: moves a Saved Application to Tailoring and runs the TailoringProvider
