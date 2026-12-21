@@ -1,4 +1,4 @@
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Plus } from "lucide-react";
 import type { FeedJob } from "@/core/crm";
 import { getCrm } from "@/server/crm";
 import { Card, MetaLabel, PillLink, StatusPill } from "@/ui";
@@ -15,7 +15,12 @@ export default async function FeedPage() {
   return (
     <main className="page">
       <header className="page-header">
-        <MetaLabel items={["Feed"]} />
+        <div className="row spread">
+          <MetaLabel items={["Feed"]} />
+          <PillLink href="/jobs/new">
+            <Plus size={14} strokeWidth={1.5} /> Add job
+          </PillLink>
+        </div>
         <h1 className="page-title">Open roles</h1>
         <p className="page-subtitle">Engineering jobs from the boards you follow, refreshed on every sync.</p>
         <PillLink href="/settings">Settings</PillLink>
