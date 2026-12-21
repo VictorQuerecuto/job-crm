@@ -1,4 +1,5 @@
 import { ArrowUpRight, Plus } from "lucide-react";
+import Link from "next/link";
 import type { FeedJob } from "@/core/crm";
 import { getCrm } from "@/server/crm";
 import { Card, MetaLabel, PillLink, StatusPill } from "@/ui";
@@ -61,7 +62,9 @@ function JobCard({ job }: { job: FeedJob }) {
         <span className="job-card__company">{job.company}</span>
         {job.remote && <StatusPill tone="info">Remote</StatusPill>}
       </div>
-      <h3 className="job-card__title">{job.title}</h3>
+      <h3 className="job-card__title">
+        <Link href={`/jobs/${job.id}`}>{job.title}</Link>
+      </h3>
       <div className="row spread">
         <MetaLabel items={[job.ats, job.location, job.postedAt && `Posted ${relativeDays(job.postedAt)}`]} />
         <div className="row">

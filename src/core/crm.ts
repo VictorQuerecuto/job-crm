@@ -1,4 +1,4 @@
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, ne, notInArray, sql } from "drizzle-orm";
 import { atsClients } from "./ats";
 import type { Db } from "./db/client";
 import { companies, jobs, settings, type Company } from "./db/schema";
@@ -46,6 +46,8 @@ export interface BoardSyncResult {
   error?: string;
   /** Jobs fetched that passed the loose filter and were upserted. */
   stored: number;
+  /** True when this failure pushed the board past the threshold and it was marked inactive. */
+  deactivated: boolean;
 }
 
 export interface SyncReport {
@@ -67,7 +69,11 @@ export interface CrmDeps {
   userId?: string;
   /** Max boards fetched at once. */
   concurrency?: number;
+  /** Consecutive failed fetches after which a board is marked inactive and no longer synced. */
+  inactiveAfterFailures?: number;
 }
+
+export const DEFAULT_INACTIVE_AFTER_FAILURES = 7;
 
 const feedColumns = {
   id: jobs.id,
@@ -88,7 +94,13 @@ const SEEDABLE_ATS = ["greenhouse", "lever", "ashby"] as const;
  * The CRM core. All behaviour lives here; the Next.js UI and the scripts are
  * thin callers. Outside systems are reached only through the injected ports.
  */
-export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4 }: CrmDeps) {
+export function createCrm({
+  db,
+  ports,
+  userId = DEFAULT_USER_ID,
+  concurrency = 4,
+  inactiveAfterFailures = DEFAULT_INACTIVE_AFTER_FAILURES,
+}: CrmDeps) {
   function readSetting<T>(key: string, fallback: T): T {
     const row = db
       .select({ value: settings.value })
@@ -116,8 +128,17 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
     const fetched = await client.fetchBoard(ports.http, company.slug);
     const now = ports.clock.now();
     if (!fetched.ok) {
-      db.update(companies).set({ lastPolledAt: now }).where(eq(companies.id, company.id)).run();
-      return { ...result, ok: false, error: fetched.error, stored: 0 };
+      const updated = db
+        .update(companies)
+        .set({
+          lastPolledAt: now,
+          consecutiveFailures: sql`${companies.consecutiveFailures} + 1`,
+          active: sql`${companies.consecutiveFailures} + 1 < ${inactiveAfterFailures}`,
+        })
+        .where(eq(companies.id, company.id))
+        .returning({ active: companies.active })
+        .get();
+      return { ...result, ok: false, error: fetched.error, stored: 0, deactivated: !updated?.active };
     }
     const kept = fetched.jobs.filter(passesLooseFilter);
     db.transaction((tx) => {
@@ -137,12 +158,19 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
           .onConflictDoUpdate({ target: [jobs.companyId, jobs.atsJobId], set: fields })
           .run();
       }
+      // Anything the board no longer lists has been taken down. Only a successful
+      // fetch reaches here, so a failing board never closes Jobs.
+      const listed = fetched.jobs.map((j) => j.atsJobId);
+      tx.update(jobs)
+        .set({ state: "closed" })
+        .where(and(eq(jobs.companyId, company.id), eq(jobs.state, "open"), notInArray(jobs.atsJobId, listed)))
+        .run();
       tx.update(companies)
-        .set({ lastPolledAt: now, lastLiveAt: now })
+        .set({ lastPolledAt: now, lastLiveAt: now, consecutiveFailures: 0 })
         .where(eq(companies.id, company.id))
         .run();
     });
-    return { ...result, ok: true, stored: kept.length };
+    return { ...result, ok: true, stored: kept.length, deactivated: false };
   }
 
   return {
@@ -161,6 +189,8 @@ export function createCrm({ db, ports, userId = DEFAULT_USER_ID, concurrency = 4
     /**
      * Fetches every active, unblocked board with a known ATS client and upserts passing Jobs.
      * Companies named on the staffing-agency blocklist are skipped.
+     * Open Jobs a successful fetch no longer lists are closed; failed fetches close nothing,
+     * and a board failing `inactiveAfterFailures` times in a row is marked inactive.
      */
     async sync(): Promise<SyncReport> {
       const agencies = new Set(staffingAgencyBlocklist().map(normalizeCompanyName));

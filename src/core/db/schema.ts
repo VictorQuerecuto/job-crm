@@ -21,6 +21,8 @@ export const companies = sqliteTable(
     active: integer("active", { mode: "boolean" }).notNull().default(true),
     lastPolledAt: timestamp("last_polled_at"),
     lastLiveAt: timestamp("last_live_at"),
+    /** Failed fetches in a row; reset by a successful fetch. Past the threshold the board goes inactive. */
+    consecutiveFailures: integer("consecutive_failures").notNull().default(0),
   },
   (t) => [uniqueIndex("companies_user_ats_slug").on(t.userId, t.ats, t.slug)],
 );
