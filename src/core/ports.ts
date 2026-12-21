@@ -48,6 +48,10 @@ export interface FileSystem {
   list(dir: string): Promise<string[]>;
   /** The file's last modification time. */
   modifiedAt(path: string): Promise<Date>;
+  /** Opens a URL in the default browser. */
+  openUrl(url: string): Promise<void>;
+  /** Shows a file selected in Finder. */
+  reveal(path: string): Promise<void>;
 }
 
 export interface Ports {

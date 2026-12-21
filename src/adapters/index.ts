@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type {
@@ -52,6 +54,8 @@ export class ConsoleNotifier implements Notifier {
   }
 }
 
+const run = promisify(execFile);
+
 export class NodeFileSystem implements FileSystem {
   readText(path: string) {
     return readFile(path, "utf8");
@@ -65,6 +69,14 @@ export class NodeFileSystem implements FileSystem {
   }
   async modifiedAt(path: string) {
     return (await stat(path)).mtime;
+  }
+  /** macOS `open`: the default browser for URLs. */
+  async openUrl(url: string) {
+    await run("open", [url]);
+  }
+  /** macOS `open -R`: selects the file in a Finder window. */
+  async reveal(path: string) {
+    await run("open", ["-R", path]);
   }
 }
 
