@@ -16,9 +16,14 @@ export default async function FeedPage() {
       <header className="page-header">
         <div className="row spread">
           <MetaLabel items={["Feed"]} />
-          <PillLink href="/jobs/new">
-            <Plus size={14} strokeWidth={1.5} /> Add job
-          </PillLink>
+          <div className="row">
+            <PillLink href="/companies/new">
+              <Plus size={14} strokeWidth={1.5} /> Add company
+            </PillLink>
+            <PillLink href="/jobs/new">
+              <Plus size={14} strokeWidth={1.5} /> Add job
+            </PillLink>
+          </div>
         </div>
         <h1 className="page-title">Open roles</h1>
         <p className="page-subtitle">Engineering jobs from the boards you follow, refreshed on every sync.</p>

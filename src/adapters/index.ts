@@ -16,15 +16,28 @@ import type {
  * fetch()-based HttpClient with a per-host rate limit: requests to the same
  * host start at least `minIntervalMs` apart, however many run concurrently.
  */
+interface HostLimits {
+  timeoutMs?: number;
+  minIntervalMs?: number;
+}
+
 export class FetchHttpClient implements HttpClient {
   private nextSlot = new Map<string, number>();
 
   constructor(
-    private opts: { timeoutMs?: number; minIntervalMs?: number } = {},
+    private opts: HostLimits & { hosts?: Record<string, HostLimits> } = {},
   ) {}
 
+  private limits(host: string): Required<HostLimits> {
+    const own = this.opts.hosts?.[host];
+    return {
+      timeoutMs: own?.timeoutMs ?? this.opts.timeoutMs ?? 20_000,
+      minIntervalMs: own?.minIntervalMs ?? this.opts.minIntervalMs ?? 300,
+    };
+  }
+
   private async waitForSlot(host: string): Promise<void> {
-    const interval = this.opts.minIntervalMs ?? 300;
+    const interval = this.limits(host).minIntervalMs;
     const now = Date.now();
     const slot = Math.max(now, this.nextSlot.get(host) ?? 0);
     this.nextSlot.set(host, slot + interval);
@@ -32,10 +45,11 @@ export class FetchHttpClient implements HttpClient {
   }
 
   async get(url: string): Promise<HttpResponse> {
-    await this.waitForSlot(new URL(url).host);
+    const host = new URL(url).host;
+    await this.waitForSlot(host);
     const res = await fetch(url, {
-      headers: { "user-agent": "job-crm (local job search tool)", accept: "application/json" },
-      signal: AbortSignal.timeout(this.opts.timeoutMs ?? 20_000),
+      headers: { "user-agent": "job-crm (local job search tool)", accept: "application/json, text/html;q=0.9, */*;q=0.8" },
+      signal: AbortSignal.timeout(this.limits(host).timeoutMs),
     });
     return { status: res.status, body: await res.text() };
   }
@@ -72,7 +86,10 @@ export class NodeFileSystem implements FileSystem {
 
 export function realPorts(): Ports {
   return {
-    http: new FetchHttpClient(),
+    http: new FetchHttpClient({
+      // The Common Crawl index server is shared and slow: long timeouts, about one request a second.
+      hosts: { "index.commoncrawl.org": { timeoutMs: 180_000, minIntervalMs: 1_000 } },
+    }),
     clock: systemClock,
     notifier: new ConsoleNotifier(),
     tailoring: new UnavailableTailoringProvider(),
