@@ -345,3 +345,36 @@ describe("Feed filters in the database", () => {
     ]);
   });
 });
+
+describe("Feed paging", () => {
+  /** `n` Austin postings, each posted on a different hour so Feed order is newest first. */
+  const manyPostings = (n: number, title = "Backend Engineer"): Posting[] =>
+    Array.from({ length: n }, (_, i) => ({
+      title: `${title} ${i}`,
+      location: "Austin, TX",
+      posted: new Date(Date.UTC(2026, 10, 1) + i * 3_600_000).toISOString(),
+    }));
+
+  it("shows the first 50 Jobs and says which of how many", async () => {
+    const { crm } = await crmWithJobs(manyPostings(120));
+
+    const feed = await crm.openFeed();
+
+    expect(feed.jobs).toHaveLength(50);
+    expect(feed.paging).toEqual({ page: 1, pageCount: 3, total: 120, from: 1, to: 50 });
+  });
+
+  it("steps through every matching Job exactly once, in Feed order, by the page in the URL", async () => {
+    const { crm } = await crmWithJobs(manyPostings(120));
+    const everyJob = (await crm.listFeed()).map((j) => j.id);
+
+    const pages = [await crm.openFeed({ page: "1" }), await crm.openFeed({ page: "2" }), await crm.openFeed({ page: "3" })];
+
+    expect(pages.flatMap((p) => p.jobs.map((j) => j.id))).toEqual(everyJob);
+    expect(pages.map((p) => p.paging)).toEqual([
+      { page: 1, pageCount: 3, total: 120, from: 1, to: 50 },
+      { page: 2, pageCount: 3, total: 120, from: 51, to: 100 },
+      { page: 3, pageCount: 3, total: 120, from: 101, to: 120 },
+    ]);
+  });
+});
