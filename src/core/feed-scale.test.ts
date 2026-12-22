@@ -57,4 +57,35 @@ describe("the Feed at scale", () => {
     const readButNotShown = [...jobsReadInFull(reads)].filter((id) => !shown.has(id));
     expect(readButNotShown.length).toBe(0);
   });
+
+  it("each page of the unfiltered Feed opens in under 2 seconds and reads at most 50 full rows", { timeout: 60_000 }, async () => {
+    const { crm, dbReads } = await crmWith25kJobs();
+    const total = COMPANIES * JOBS_PER_COMPANY;
+    const lastPage = Math.ceil(total / 50);
+
+    // Page 1 last: opening it records a visit, after which nothing is new.
+    for (const page of [2, 250, lastPage, 1]) {
+      const started = performance.now();
+      const { result: feed, reads } = await dbReads.during(() => crm.openFeed({ page: String(page) }));
+      const elapsed = performance.now() - started;
+
+      expect(feed.paging).toEqual({ page, pageCount: lastPage, total, from: (page - 1) * 50 + 1, to: Math.min(page * 50, total) });
+      expect(feed.jobs.length).toBeLessThanOrEqual(50);
+      expect(feed.newCount).toBe(total);
+      expect(jobsReadInFull(reads).size).toBeLessThanOrEqual(50);
+      expect(elapsed).toBeLessThan(2_000);
+    }
+  });
+
+  it("a location-filtered Feed opens in under 2 seconds and reads full rows only for its page", { timeout: 60_000 }, async () => {
+    const { crm, dbReads } = await crmWith25kJobs();
+
+    const started = performance.now();
+    const { result: feed, reads } = await dbReads.during(() => crm.openFeed({ loc: "orlando", page: "1" }));
+    const elapsed = performance.now() - started;
+
+    expect(feed.paging).toEqual({ page: 1, pageCount: 1, total: COMPANIES * 5, from: 1, to: COMPANIES * 5 });
+    expect([...jobsReadInFull(reads)].sort()).toEqual(feed.jobs.map((j) => j.id).sort());
+    expect(elapsed).toBeLessThan(2_000);
+  });
 });
