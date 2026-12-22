@@ -7,7 +7,6 @@ import {
   type FeedFilters,
   type FeedLocation,
   type FeedQuery,
-  feedFiltersFromQuery,
   feedFiltersToQuery,
 } from "@/core/feed-filters";
 import { getCrm } from "@/server/crm";
@@ -16,7 +15,6 @@ import { Card, Chip, MetaLabel, PillButton, PillInput, PillLink, StatusPill } fr
 import { deleteViewAction, saveViewAction } from "./actions";
 import { FitPill } from "@/ui/fit-pill";
 import { TriageButtons } from "./triage-buttons";
-import { MatchesDigest } from "./matches-digest";
 import { RefreshButton } from "./refresh-button";
 
 export const dynamic = "force-dynamic";
@@ -24,17 +22,7 @@ export const dynamic = "force-dynamic";
 const DAY_OPTIONS = [1, 7, 30];
 
 export default async function FeedPage({ searchParams }: { searchParams: Promise<FeedQuery> }) {
-  const query = await searchParams;
-  const crm = getCrm();
-  const views = await crm.listViews();
-  const selectedView = query.view ? await crm.getView(Number(query.view)) : null;
-  const filters = selectedView?.filters ?? feedFiltersFromQuery(query);
-
-  await crm.refreshFitScores();
-  const jobs = await crm.listFeed(filters);
-  // "New" markers are computed against the previous visit, then cleared by this one.
-  await crm.recordFeedVisit();
-  const newCount = jobs.filter((j) => j.isNew).length;
+  const { filters, view: selectedView, views, jobs, newCount } = await getCrm().openFeed(await searchParams);
 
   return (
     <main className="page">
@@ -64,7 +52,6 @@ export default async function FeedPage({ searchParams }: { searchParams: Promise
       <FeedFilterBar filters={filters} views={views} selectedViewId={selectedView?.id} />
 
       <div className="stack">
-        <MatchesDigest />
         <Card muted>
           <div className="row spread">
             <div>
@@ -206,12 +193,14 @@ function JobCard({ job }: { job: FeedJob }) {
         <Link href={`/jobs/${job.id}`}>{job.title}</Link>
       </h3>
       <div className="row spread">
-        <MetaLabel items={[job.ats, job.location, job.postedAt && `Posted ${relativeDays(job.postedAt)}`]} />
+        <MetaLabel items={[job.ats, job.location, job.postedDaysAgo != null && `Posted ${relativeDays(job.postedDaysAgo)}`]} />
         <div className="row">
           <TriageButtons job={job} />
-          <PillLink href={job.url}>
-            View posting <ArrowUpRight size={14} strokeWidth={1.5} />
-          </PillLink>
+          {job.url && (
+            <PillLink href={job.url}>
+              View posting <ArrowUpRight size={14} strokeWidth={1.5} />
+            </PillLink>
+          )}
           <SaveJobButton jobId={job.id} />
         </div>
       </div>
@@ -219,8 +208,7 @@ function JobCard({ job }: { job: FeedJob }) {
   );
 }
 
-function relativeDays(date: Date): string {
-  const days = Math.floor((Date.now() - date.getTime()) / 86_400_000);
+function relativeDays(days: number): string {
   if (days <= 0) return "today";
   if (days === 1) return "1d ago";
   return `${days}d ago`;

@@ -48,3 +48,16 @@ export function canTransition(from: ApplicationStatus, to: ApplicationStatus): b
 export function allowedTransitions(from: ApplicationStatus): ApplicationStatus[] {
   return APPLICATION_STATUSES.filter((to) => canTransition(from, to));
 }
+
+/**
+ * Moves a user may make with the status form: any the machine allows except
+ * into Tailoring, which only the Tailor action enters (it runs the provider).
+ */
+export function canChangeStatus(from: ApplicationStatus, to: ApplicationStatus): boolean {
+  return to !== "Tailoring" && canTransition(from, to);
+}
+
+/** The statuses the status form offers from `from`, in board column order. */
+export function statusFormOptions(from: ApplicationStatus): ApplicationStatus[] {
+  return APPLICATION_STATUSES.filter((to) => canChangeStatus(from, to));
+}

@@ -1,10 +1,10 @@
-import { allowedTransitions, type ApplicationStatus } from "@/core/status";
+import { statusFormOptions, type ApplicationStatus } from "@/core/status";
 import { PillButton } from "@/ui";
 import { changeStatus } from "./actions";
 
-/** Moves an Application to one of the statuses the status machine allows from its current one. */
+/** Moves an Application to one of the statuses the status form may set from its current one (never Tailoring). */
 export function StatusForm({ applicationId, status }: { applicationId: number; status: ApplicationStatus }) {
-  const options = allowedTransitions(status);
+  const options = statusFormOptions(status);
   if (options.length === 0) return null;
   return (
     <form action={changeStatus} className="status-form">

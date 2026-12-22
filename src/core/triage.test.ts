@@ -62,8 +62,24 @@ describe("staffing-agency blocklist", () => {
     expect(new Set((await crm.listFeed()).map((j) => j.company))).toEqual(new Set(["Figma"]));
   });
 
-  it("is empty by default", async () => {
+  it("ships a default list of well-known agencies that sync skips without any setup", async () => {
+    const { crm, http } = createTestCrm();
+    await crm.seedCompanies([
+      { name: "Robert Half", platform: "greenhouse", slug: "roberthalf" },
+      { name: "TEKsystems", platform: "lever", slug: "teksystems" },
+      { name: "Acme", platform: "greenhouse", slug: "acme" },
+    ]);
+    http.respond(ACME_BOARD, acmeBoard());
+
+    expect(await crm.getStaffingAgencyBlocklist()).toEqual(expect.arrayContaining(["Robert Half", "TEKsystems", "Insight Global"]));
+    await crm.sync();
+
+    expect(http.requested).toEqual([ACME_BOARD]);
+  });
+
+  it("can be cleared", async () => {
     const { crm } = createTestCrm();
+    await crm.setStaffingAgencyBlocklist([]);
     expect(await crm.getStaffingAgencyBlocklist()).toEqual([]);
   });
 });

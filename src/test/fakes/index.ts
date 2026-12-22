@@ -3,6 +3,7 @@ import { copyFile, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from 
 import { dirname, join } from "node:path";
 import type {
   Clock,
+  DatabaseSnapshot,
   FileSystem,
   HttpClient,
   HttpResponse,
@@ -68,8 +69,16 @@ export class FakeTailoringProvider implements TailoringProvider {
   result: TailoringResult = { ok: true, pdfPath: "/resumes/fake.pdf", gaps: [] };
   /** When set, tailor() rejects with this instead of returning `result` (e.g. `claude` not installed). */
   throws?: Error;
+  private held: Promise<void> | null = null;
+  /** Makes later tailor() calls wait until the returned release function is called (a run still in progress). */
+  hold(): () => void {
+    let release!: () => void;
+    this.held = new Promise<void>((r) => (release = r));
+    return release;
+  }
   async tailor(request: TailoringRequest): Promise<TailoringResult> {
     this.requests.push(request);
+    if (this.held) await this.held;
     if (this.throws) throw this.throws;
     return this.result;
   }
@@ -116,5 +125,16 @@ export class TempFileSystem implements FileSystem {
     await this.writeText(path, contents);
     const at = new Date(modifiedAtIso);
     await utimes(this.resolve(path), at, at);
+  }
+}
+
+/** Real snapshots of the test database, with paths confined to the temp directory root (like TempFileSystem). */
+export class TempDatabaseSnapshot implements DatabaseSnapshot {
+  constructor(
+    private inner: DatabaseSnapshot,
+    readonly root: string,
+  ) {}
+  snapshot(to: string): Promise<void> {
+    return this.inner.snapshot(join(this.root, to));
   }
 }

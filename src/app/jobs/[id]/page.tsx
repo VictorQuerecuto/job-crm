@@ -1,7 +1,6 @@
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { sanitizeDescription } from "@/core/sanitize-html";
 import { getCrm } from "@/server/crm";
 import { Card, MetaLabel, PillLink, StatusPill } from "@/ui";
 
@@ -35,7 +34,7 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
               closed ? `Last listed ${formatDate(job.lastSeenAt)}` : `Last seen ${formatDate(job.lastSeenAt)}`,
             ]}
           />
-          {!closed && (
+          {!closed && job.url && (
             <PillLink href={job.url}>
               View posting <ArrowUpRight size={14} strokeWidth={1.5} />
             </PillLink>
@@ -49,7 +48,7 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
             This posting has been taken down. The description below was saved when it was last listed.
           </p>
         )}
-        <div className="job-detail__description" dangerouslySetInnerHTML={{ __html: sanitizeDescription(job.description) }} />
+        <div className="job-detail__description" dangerouslySetInnerHTML={{ __html: job.description }} />
       </Card>
     </main>
   );

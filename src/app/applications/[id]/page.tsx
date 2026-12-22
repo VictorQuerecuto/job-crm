@@ -25,7 +25,7 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
 
   // Status changes and Notes share one timeline, oldest first (stable: status first on ties).
   const timeline: TimelineEntry[] = [
-    ...application.history.map((e) => ({ kind: "status" as const, label: e.from ? `${e.from} → ${e.to}` : "Saved", at: e.at })),
+    ...application.history.map((e) => ({ kind: "status" as const, label: e.from ? `${e.from} → ${e.to}` : e.to, at: e.at })),
     ...application.notes.map((n) => ({ kind: "note" as const, body: n.body, at: n.at })),
   ].sort((a, b) => a.at.getTime() - b.at.getTime());
 
@@ -53,9 +53,11 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
               {canTransition(status, "Applied") && status !== "Tailoring" && (
                 <ApplyButton applicationId={application.id} hasResume={application.resumePdfPath !== null} />
               )}
-              <PillLink href={application.url}>
-                View posting <ArrowUpRight size={14} strokeWidth={1.5} />
-              </PillLink>
+              {application.url && (
+                <PillLink href={application.url}>
+                  View posting <ArrowUpRight size={14} strokeWidth={1.5} />
+                </PillLink>
+              )}
             </div>
           </div>
         </Card>

@@ -35,7 +35,37 @@ describe("saving a Job", () => {
   });
 });
 
+describe("a saved Job", () => {
+  it("leaves the Feed and lives on the board", async () => {
+    const { crm, jobId } = await crmWithJobs();
+    const id = jobId("Software Engineer - Full Stack");
+
+    await crm.saveJob(id);
+
+    expect((await crm.listFeed()).map((j) => j.id)).not.toContain(id);
+    expect((await crm.listBoard()).flatMap((c) => c.applications).map((a) => a.jobId)).toEqual([id]);
+  });
+});
+
 describe("changing status", () => {
+  it("sets applied-at from the Clock on any move to Applied", async () => {
+    const { crm, clock, jobId } = await crmWithJobs();
+    const { id } = await crm.saveJob(jobId("Software Engineer - Full Stack"));
+
+    clock.set("2026-12-22T09:30:00Z");
+    await crm.changeStatus(id, "Applied");
+
+    expect((await crm.getApplication(id))!.appliedAt).toEqual(new Date("2026-12-22T09:30:00Z"));
+  });
+
+  it("never moves to Tailoring; only the Tailor action does", async () => {
+    const { crm, jobId } = await crmWithJobs();
+    const { id } = await crm.saveJob(jobId("Software Engineer - Full Stack"));
+
+    await expect(crm.changeStatus(id, "Tailoring")).rejects.toBeInstanceOf(InvalidTransitionError);
+    expect((await crm.getApplication(id))!.status).toBe("Saved");
+  });
+
   it("moves the Application and records each StatusChange at the Clock time", async () => {
     const { crm, clock, jobId } = await crmWithJobs();
     clock.set("2026-12-21T12:00:00Z");
@@ -60,11 +90,18 @@ describe("changing status", () => {
 });
 
 describe("status machine", () => {
-  /** Saves a fresh Application and walks it through `path` (each step must be valid). */
+  /** Saves a fresh Application and walks it through `path` (each step must be valid). Tailoring is entered by the Tailor action, left running. */
   async function applicationAt(path: ApplicationStatus[]) {
     const t = await crmWithJobs();
     const { id } = await t.crm.saveJob(t.jobId("Software Engineer - Full Stack"));
-    for (const status of path) await t.crm.changeStatus(id, status);
+    for (const status of path) {
+      if (status === "Tailoring") {
+        t.tailoring.hold();
+        await t.crm.startTailoring(id);
+      } else {
+        await t.crm.changeStatus(id, status);
+      }
+    }
     return { ...t, id };
   }
 

@@ -1,8 +1,7 @@
 import { and, eq } from "drizzle-orm";
-import { manualSlug } from "./crm";
-import type { Db } from "./db/client";
-import { applications, companies, jobs, statusChanges } from "./db/schema";
-import type { Ports } from "./ports";
+import { manualCompanyId } from "./manual-company";
+import type { CoreContext } from "./context";
+import { applications, jobs, statusChanges } from "./db/schema";
 
 export interface ImportedResume {
   file: string;
@@ -26,7 +25,7 @@ export interface ImportReport {
  * the file's modification time, with the PDF linked.
  */
 export async function importResumes(
-  { db, ports, userId }: { db: Db; ports: Ports; userId: string },
+  { db, ports, userId }: CoreContext,
   dir: string,
 ): Promise<ImportReport> {
   const report: ImportReport = { imported: [], alreadyImported: 0, skipped: [] };
@@ -50,24 +49,12 @@ export async function importResumes(
     const path = `${dir.replace(/\/+$/, "")}/${file}`;
     const appliedAt = await ports.fs.modifiedAt(path);
     const applicationId = db.transaction((tx) => {
-      const slug = manualSlug(parsed.company);
-      const company =
-        tx
-          .insert(companies)
-          .values({ userId, ats: "manual", slug, name: parsed.company, source: "manual" })
-          .onConflictDoNothing()
-          .returning({ id: companies.id })
-          .get() ??
-        tx
-          .select({ id: companies.id })
-          .from(companies)
-          .where(and(eq(companies.userId, userId), eq(companies.ats, "manual"), eq(companies.slug, slug)))
-          .get()!;
+      const companyId = manualCompanyId(tx, userId, parsed.company);
       const job = tx
         .insert(jobs)
         .values({
           userId,
-          companyId: company.id,
+          companyId,
           atsJobId,
           title: parsed.role,
           location: "",

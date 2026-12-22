@@ -38,7 +38,8 @@ describe("tailoring", () => {
     expect(done.history.map((h) => h.to)).toEqual(["Saved", "Tailoring", "Saved"]);
     const job = await crm.getJob(jobId);
     expect(tailoring.requests).toEqual([
-      { company: "Figma", title: ROLE, url: job!.url, description: job!.description },
+      // The provider gets the description exactly as stored at sync time (not the sanitized display copy).
+      { company: "Figma", title: ROLE, url: job!.url, description: expect.stringMatching(/^<div class="content-intro"><p>Figma is growing our team/) },
     ]);
   });
 
@@ -80,6 +81,20 @@ describe("tailoring", () => {
 
     await expect(crm.startTailoring(id)).rejects.toThrow(InvalidTransitionError);
     expect(tailoring.requests).toEqual([]);
+  });
+
+  it("still links the PDF, without changing status, if the user moved the Application on mid-run", async () => {
+    const { crm, tailoring, id } = await crmWithApplication();
+    tailoring.result = { ok: true, pdfPath: "/resumes/late.pdf", gaps: [] };
+    const release = tailoring.hold();
+    const { finished } = await crm.startTailoring(id);
+    await crm.changeStatus(id, "Applied");
+
+    release();
+    const done = await finished;
+
+    expect(done).toMatchObject({ status: "Applied", resumePdfPath: "/resumes/late.pdf" });
+    expect(done.history.map((h) => h.to)).toEqual(["Saved", "Tailoring", "Applied"]);
   });
 });
 

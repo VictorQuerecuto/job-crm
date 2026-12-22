@@ -57,10 +57,17 @@ export interface FileSystem {
   reveal(path: string): Promise<void>;
 }
 
+/** The live database, from the outside: a consistent copy can be taken while the app is writing. */
+export interface DatabaseSnapshot {
+  /** Writes a consistent snapshot of the database to `to`, creating its folder if needed. */
+  snapshot(to: string): Promise<void>;
+}
+
 export interface Ports {
   http: HttpClient;
   clock: Clock;
   notifier: Notifier;
   tailoring: TailoringProvider;
   fs: FileSystem;
+  database: DatabaseSnapshot;
 }

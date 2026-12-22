@@ -1,14 +1,9 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { getCrm } from "@/server/crm";
+import { revalidateApplication as refresh } from "./revalidate";
 
 /** Notes, Contacts and follow-ups on the Application page. */
-
-function refresh(applicationId: number) {
-  revalidatePath("/applications");
-  revalidatePath(`/applications/${applicationId}`);
-}
 
 const applicationIdOf = (form: FormData) => Number(form.get("applicationId"));
 const text = (form: FormData, key: string) => String(form.get(key) ?? "");

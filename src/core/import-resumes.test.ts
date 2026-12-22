@@ -31,6 +31,27 @@ describe("importing past tailored resumes", () => {
     expect(job).toMatchObject({ company: "Stripe", ats: "manual" });
   });
 
+  it("keeps imported Jobs out of the Feed: they live on the board", async () => {
+    const t = createTestCrm();
+    await addResume(t, "Victor_Querecuto_Resume_Stripe_Senior_Software_Engineer.pdf", "2026-11-03T14:00:00Z");
+
+    await t.crm.importResumes("Resumes");
+
+    expect(await t.crm.listFeed()).toEqual([]);
+    expect((await t.crm.listBoard()).find((c) => c.status === "Applied")!.applications).toHaveLength(1);
+  });
+
+  it("Apply on an imported Application reveals the PDF but opens no empty posting URL", async () => {
+    const t = createTestCrm();
+    await addResume(t, "Victor_Querecuto_Resume_Stripe_Senior_Software_Engineer.pdf", "2026-11-03T14:00:00Z");
+    const { imported } = await t.crm.importResumes("Resumes");
+
+    await t.crm.apply(imported[0].applicationId);
+
+    expect(t.fs.opened).toEqual([]);
+    expect(t.fs.revealed).toEqual(["Resumes/Victor_Querecuto_Resume_Stripe_Senior_Software_Engineer.pdf"]);
+  });
+
   it("creates nothing new when run again", async () => {
     const t = createTestCrm();
     await addResume(t, "Victor_Querecuto_Resume_Stripe_Senior_Software_Engineer.pdf", "2026-11-03T14:00:00Z");

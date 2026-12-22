@@ -1,7 +1,6 @@
 import { and, asc, eq } from "drizzle-orm";
-import type { Db } from "./db/client";
+import type { CoreContext } from "./context";
 import { applicationContacts, applications, contacts, notes } from "./db/schema";
-import type { Ports } from "./ports";
 
 /** A Note on an Application's timeline. */
 export interface NoteEntry {
@@ -65,26 +64,39 @@ export interface FollowUp {
   followUpDue: boolean;
 }
 
-interface Deps {
-  db: Db;
-  ports: Ports;
-  userId: string;
+/** Turns a stored follow-up timestamp into the fields shown on an Application, judged by `now`. */
+export function followUp(stored: Date | null, now: Date): FollowUp {
+  if (!stored) return { followUpOn: null, followUpDue: false };
+  const followUpOn = stored.toISOString().slice(0, 10);
+  return { followUpOn, followUpDue: followUpOn <= localDay(now) };
 }
 
-/**
- * Notes, Contacts and follow-ups: the light CRM layer on top of Applications.
- * Spread into the CRM core by createCrm; `notesFor` and friends feed getApplication.
- */
-export function createNotesAndContacts({ db, ports, userId }: Deps) {
-  function requireApplication(applicationId: number) {
-    const row = db
-      .select({ id: applications.id })
-      .from(applications)
-      .where(and(eq(applications.userId, userId), eq(applications.id, applicationId)))
-      .get();
-    if (!row) throw new Error(`Application ${applicationId} not found`);
-  }
+/** Contacts linked to an Application, by name. */
+export function contactsFor({ db, userId }: CoreContext, applicationId: number): ContactEntry[] {
+  return db
+    .select(contactColumns)
+    .from(applicationContacts)
+    .innerJoin(contacts, eq(applicationContacts.contactId, contacts.id))
+    .where(and(eq(contacts.userId, userId), eq(applicationContacts.applicationId, applicationId)))
+    .orderBy(asc(contacts.name), asc(contacts.id))
+    .all();
+}
 
+/** Notes on an Application's timeline, oldest first. */
+export function notesFor({ db, userId }: CoreContext, applicationId: number): NoteEntry[] {
+  return db
+    .select({ id: notes.id, body: notes.body, at: notes.createdAt })
+    .from(notes)
+    .where(and(eq(notes.userId, userId), eq(notes.applicationId, applicationId)))
+    .orderBy(asc(notes.createdAt), asc(notes.id))
+    .all();
+}
+
+/** Notes, Contacts and follow-ups: the light CRM layer on top of Applications. */
+export function createNotesAndContacts(
+  { db, ports, userId }: CoreContext,
+  { requireApplication }: { requireApplication: (applicationId: number) => unknown },
+) {
   function requireContact(contactId: number) {
     const row = db
       .select({ id: contacts.id })
@@ -95,89 +107,60 @@ export function createNotesAndContacts({ db, ports, userId }: Deps) {
   }
 
   return {
-    /** Turns a stored follow-up timestamp into the fields shown on an Application. */
-    followUp(stored: Date | null): FollowUp {
-      if (!stored) return { followUpOn: null, followUpDue: false };
-      const followUpOn = stored.toISOString().slice(0, 10);
-      return { followUpOn, followUpDue: followUpOn <= localDay(ports.clock.now()) };
-    },
-
-    /** Contacts linked to an Application, by name. */
-    contactsFor(applicationId: number): ContactEntry[] {
+    /** Adds a Note to an Application's timeline, stamped with the Clock time. */
+    async addNote(applicationId: number, body: string): Promise<NoteEntry> {
+      const text = body.trim();
+      if (!text) throw new Error("A note can't be empty");
+      requireApplication(applicationId);
       return db
-        .select(contactColumns)
-        .from(applicationContacts)
-        .innerJoin(contacts, eq(applicationContacts.contactId, contacts.id))
-        .where(and(eq(contacts.userId, userId), eq(applicationContacts.applicationId, applicationId)))
-        .orderBy(asc(contacts.name), asc(contacts.id))
-        .all();
+        .insert(notes)
+        .values({ userId, applicationId, body: text, createdAt: ports.clock.now() })
+        .returning({ id: notes.id, body: notes.body, at: notes.createdAt })
+        .get();
     },
 
-    notesFor(applicationId: number): NoteEntry[] {
+    /** Sets (or with null, clears) the day to follow up on an Application. */
+    async setFollowUp(applicationId: number, date: string | null): Promise<void> {
+      const followUpOn = date === null ? null : parseFollowUpDate(date);
+      requireApplication(applicationId);
+      db.update(applications).set({ followUpOn }).where(eq(applications.id, applicationId)).run();
+    },
+
+    async createContact(input: ContactInput): Promise<ContactEntry> {
+      const name = input.name.trim();
+      if (!name) throw new Error("A contact needs a name");
       return db
-        .select({ id: notes.id, body: notes.body, at: notes.createdAt })
-        .from(notes)
-        .where(and(eq(notes.userId, userId), eq(notes.applicationId, applicationId)))
-        .orderBy(asc(notes.createdAt), asc(notes.id))
-        .all();
+        .insert(contacts)
+        .values({
+          userId,
+          name,
+          role: optional(input.role),
+          email: optional(input.email),
+          linkedin: optional(input.linkedin),
+          company: optional(input.company),
+          createdAt: ports.clock.now(),
+        })
+        .returning(contactColumns)
+        .get();
     },
 
-    methods: {
-      /** Adds a Note to an Application's timeline, stamped with the Clock time. */
-      async addNote(applicationId: number, body: string): Promise<NoteEntry> {
-        const text = body.trim();
-        if (!text) throw new Error("A note can't be empty");
-        requireApplication(applicationId);
-        return db
-          .insert(notes)
-          .values({ userId, applicationId, body: text, createdAt: ports.clock.now() })
-          .returning({ id: notes.id, body: notes.body, at: notes.createdAt })
-          .get();
-      },
+    /** Every Contact, by name. */
+    async listContacts(): Promise<ContactEntry[]> {
+      return db.select(contactColumns).from(contacts).where(eq(contacts.userId, userId)).orderBy(asc(contacts.name), asc(contacts.id)).all();
+    },
 
-      /** Sets (or with null, clears) the day to follow up on an Application. */
-      async setFollowUp(applicationId: number, date: string | null): Promise<void> {
-        const followUpOn = date === null ? null : parseFollowUpDate(date);
-        requireApplication(applicationId);
-        db.update(applications).set({ followUpOn }).where(eq(applications.id, applicationId)).run();
-      },
+    /** Links a Contact to an Application; linking twice is a no-op. */
+    async linkContact(applicationId: number, contactId: number): Promise<void> {
+      requireApplication(applicationId);
+      requireContact(contactId);
+      db.insert(applicationContacts).values({ applicationId, contactId }).onConflictDoNothing().run();
+    },
 
-      async createContact(input: ContactInput): Promise<ContactEntry> {
-        const name = input.name.trim();
-        if (!name) throw new Error("A contact needs a name");
-        return db
-          .insert(contacts)
-          .values({
-            userId,
-            name,
-            role: optional(input.role),
-            email: optional(input.email),
-            linkedin: optional(input.linkedin),
-            company: optional(input.company),
-            createdAt: ports.clock.now(),
-          })
-          .returning(contactColumns)
-          .get();
-      },
-
-      /** Every Contact, by name. */
-      async listContacts(): Promise<ContactEntry[]> {
-        return db.select(contactColumns).from(contacts).where(eq(contacts.userId, userId)).orderBy(asc(contacts.name), asc(contacts.id)).all();
-      },
-
-      /** Links a Contact to an Application; linking twice is a no-op. */
-      async linkContact(applicationId: number, contactId: number): Promise<void> {
-        requireApplication(applicationId);
-        requireContact(contactId);
-        db.insert(applicationContacts).values({ applicationId, contactId }).onConflictDoNothing().run();
-      },
-
-      async unlinkContact(applicationId: number, contactId: number): Promise<void> {
-        requireApplication(applicationId);
-        db.delete(applicationContacts)
-          .where(and(eq(applicationContacts.applicationId, applicationId), eq(applicationContacts.contactId, contactId)))
-          .run();
-      },
+    async unlinkContact(applicationId: number, contactId: number): Promise<void> {
+      requireApplication(applicationId);
+      db.delete(applicationContacts)
+        .where(and(eq(applicationContacts.applicationId, applicationId), eq(applicationContacts.contactId, contactId)))
+        .run();
     },
   };
 }

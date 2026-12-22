@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { feedFiltersFromQuery } from "@/core/feed-filters";
 import { createTestCrm } from "@/test/harness";
 
 const ACME_BOARD = "https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true";
@@ -55,14 +54,6 @@ async function harnessWithBoard(postings: Posting[]) {
   return harness;
 }
 
-function queryOf(url: string): Record<string, string | string[]> {
-  const query: Record<string, string | string[]> = {};
-  for (const [key, value] of new URL(url, "http://localhost").searchParams) {
-    const existing = query[key];
-    query[key] = existing === undefined ? value : [...[existing].flat(), value];
-  }
-  return query;
-}
 
 describe("high-fit notification after a scheduled sync", () => {
   it("sends exactly one notification counting the new Jobs at or above the threshold", async () => {
@@ -111,8 +102,8 @@ describe("high-fit notification after a scheduled sync", () => {
     await crm.sync({ notify: true });
 
     const url = notifier.sent[0].url!;
-    const feed = await crm.listFeed(feedFiltersFromQuery(queryOf(url)));
-    expect(feed.map((j) => j.title)).toEqual(["New Java Engineer"]);
+    const feed = await crm.openFeed(new URL(url, "http://localhost").searchParams);
+    expect(feed.jobs.map((j) => j.title)).toEqual(["New Java Engineer"]);
   });
 
   it("never notifies for a manual (Refresh) sync", async () => {
@@ -133,37 +124,5 @@ describe("notification threshold setting", () => {
     await crm.updateNotificationSettings({ fitThreshold: 55 });
 
     expect(await crm.getNotificationSettings()).toEqual({ fitThreshold: 55 });
-  });
-});
-
-describe("digest of today's matches", () => {
-  it("counts Jobs first seen today at or above the threshold, across syncs, and links to them", async () => {
-    const { crm, http, clock } = await harnessWithBoard([strong(1, "Yesterday Java Engineer")]);
-    await crm.updateNotificationSettings({ fitThreshold: 50 });
-    clock.set("2026-12-20T13:00:00");
-    await crm.sync();
-
-    http.respond(ACME_BOARD, {
-      status: 200,
-      body: greenhouseBoard([strong(1, "Yesterday Java Engineer"), strong(2, "Morning Java Engineer"), weak(3)]),
-    });
-    clock.set("2026-12-21T07:00:00");
-    await crm.sync();
-    http.respond(ACME_BOARD, {
-      status: 200,
-      body: greenhouseBoard([
-        strong(1, "Yesterday Java Engineer"),
-        strong(2, "Morning Java Engineer"),
-        weak(3),
-        strong(4, "Afternoon Java Engineer"),
-      ]),
-    });
-    clock.set("2026-12-21T13:00:00");
-    await crm.sync();
-
-    const digest = await crm.getMatchesDigest();
-    expect(digest.count).toBe(2);
-    const feed = await crm.listFeed(feedFiltersFromQuery(queryOf(digest.href)));
-    expect(feed.map((j) => j.title).sort()).toEqual(["Afternoon Java Engineer", "Morning Java Engineer"]);
   });
 });

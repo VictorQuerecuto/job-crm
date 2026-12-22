@@ -85,7 +85,8 @@ export const applications = sqliteTable(
     status: text("status", { enum: APPLICATION_STATUSES }).notNull(),
     resumePdfPath: text("resume_pdf_path"),
     /** JSON array of posting requirements the tailored resume couldn't cover. */
-    tailoringGaps: text("tailoring_gaps"),
+    /** JSON array of gap strings; same TEXT column, typed by Drizzle. */
+    tailoringGaps: text("tailoring_gaps", { mode: "json" }).$type<string[]>(),
     /** Why the last tailoring run failed; cleared when a run starts. */
     tailoringError: text("tailoring_error"),
     appliedAt: timestamp("applied_at"),
