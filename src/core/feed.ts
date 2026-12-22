@@ -84,7 +84,7 @@ const ID_BATCH = 500;
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
-/** Case-insensitive "title contains", in SQL any database runs (SQLite folds ASCII case only). */
+/** Case-insensitive "title contains", in SQL any database runs (the SQLite connection registers a Unicode-aware lower()). */
 const titleContains = (keyword: string) => sql`lower(${jobs.title}) like ${`%${escapeLike(keyword)}%`} escape '\\'`;
 
 const viewColumns = { id: savedViews.id, name: savedViews.name, filters: savedViews.filters };

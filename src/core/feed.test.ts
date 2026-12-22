@@ -63,6 +63,16 @@ describe("Feed filters", () => {
     expect(feed.map((j) => j.title)).toEqual(["Backend Engineer"]);
   });
 
+  it("title keywords ignore case beyond ASCII", async () => {
+    const { crm } = await crmWithJobs([
+      { title: "INGÉNIEUR Backend", location: "Austin, TX" },
+      { title: "Backend Engineer", location: "Austin, TX" },
+    ]);
+
+    expect((await crm.listFeed({ include: ["é"] })).map((j) => j.title)).toEqual(["INGÉNIEUR Backend"]);
+    expect((await crm.listFeed({ exclude: ["ingénieur"] })).map((j) => j.title)).toEqual(["Backend Engineer"]);
+  });
+
   describe("location", () => {
     const postings = [
       { title: "Backend Engineer", location: "Remote - US" },
