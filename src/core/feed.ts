@@ -74,6 +74,18 @@ export interface JobDetail extends Omit<FeedJob, "isNew" | "postedDaysAgo"> {
 
 const DAY_MS = 86_400_000;
 
+/** A Feed row before it becomes a card. */
+type FeedRow = Omit<FeedJob, "isNew" | "postedDaysAgo">;
+
+/** The Jobs matching one Feed request, read only as far as each question needs. */
+interface MatchingJobs {
+  count(): number;
+  /** Full rows in Feed order: all of them, or one slice. */
+  rows(slice?: { offset: number; limit: number }): FeedRow[];
+  /** How many were first seen strictly after `at` ("new since last visit"). */
+  countFirstSeenAfter(at: Date): number;
+}
+
 /** One Feed read: the filters, judged against one instant of the Clock. */
 interface FeedRequest {
   filters: FeedFilters;
@@ -96,8 +108,8 @@ const feedColumns = {
   fitScore: jobs.fitScore,
 };
 
-/** All the location filters need: they run in memory over these, never over full rows. */
-const locationColumns = { id: jobs.id, location: jobs.location, remote: jobs.remote };
+/** All the location filters (and the new count) need: they run in memory over these, never over full rows. */
+const locationColumns = { id: jobs.id, location: jobs.location, remote: jobs.remote, firstSeenAt: jobs.firstSeenAt };
 
 /**
  * Feed order: best fit first, then newest; unscored and undated Jobs last. NULLS LAST is spelled out
@@ -166,20 +178,22 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
   const fromJobs = <T extends SelectedFields>(columns: T) =>
     db.select(columns).from(jobs).innerJoin(companies, eq(jobs.companyId, companies.id));
 
-  /** Ids of the Jobs passing every filter, in Feed order. Reads only the narrow fields the location filters need. */
-  function matchingJobIds(request: FeedRequest): number[] {
+  /**
+   * The Jobs passing every filter, in Feed order, as narrow rows: just what the location filters
+   * and the new count need.
+   */
+  function locationMatches(request: FeedRequest) {
     const extraUsLocations = loadLooseFilterConfig(settings).extraLocations;
     return fromJobs(locationColumns)
       .where(feedWhere(request))
       .orderBy(...feedOrder)
       .all()
-      .filter((job) => matchesFeedLocations(job, request.filters.locations, extraUsLocations))
-      .map((job) => job.id);
+      .filter((job) => matchesFeedLocations(job, request.filters.locations, extraUsLocations));
   }
 
   /** Full Feed rows for exactly these Jobs, in the given order. */
-  function feedRowsById(ids: number[]) {
-    const byId = new Map<number, Omit<FeedJob, "isNew" | "postedDaysAgo">>();
+  function feedRowsById(ids: number[]): FeedRow[] {
+    const byId = new Map<number, FeedRow>();
     for (let i = 0; i < ids.length; i += ID_BATCH) {
       const rows = fromJobs(feedColumns)
         .where(and(eq(jobs.userId, userId), inArray(jobs.id, ids.slice(i, i + ID_BATCH))))
@@ -190,38 +204,42 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
   }
 
   /**
-   * Location filters run in memory, so with any set the matching ids are found first
-   * (over narrow rows); otherwise the database applies every filter on its own.
+   * The Jobs matching the request. Location filters run in memory, so with any set the matches are
+   * found once, over narrow rows, and everything else is answered from them; otherwise the database
+   * applies every filter on its own. Either way only the Jobs asked for are read in full.
    */
-  const filtersByLocation = ({ filters }: FeedRequest) => Boolean(filters.locations?.length);
-
-  /** Full rows of the Jobs matching the request, in Feed order; only matching Jobs are read in full. */
-  function feedRows(request: FeedRequest) {
-    if (filtersByLocation(request)) return feedRowsById(matchingJobIds(request));
-    return fromJobs(feedColumns)
-      .where(feedWhere(request))
-      .orderBy(...feedOrder)
-      .all();
+  function matchingJobs(request: FeedRequest): MatchingJobs {
+    if (request.filters.locations?.length) {
+      const matches = locationMatches(request);
+      return {
+        count: () => matches.length,
+        rows: (slice) => feedRowsById((slice ? matches.slice(slice.offset, slice.offset + slice.limit) : matches).map((m) => m.id)),
+        countFirstSeenAfter: (at) => matches.filter((m) => m.firstSeenAt > at).length,
+      };
+    }
+    const countWhere = (where: SQL) => fromJobs({ n: count() }).where(where).get()!.n;
+    return {
+      count: () => countWhere(feedWhere(request)),
+      rows: (slice) => {
+        const query = fromJobs(feedColumns)
+          .where(feedWhere(request))
+          .orderBy(...feedOrder);
+        return (slice ? query.limit(slice.limit).offset(slice.offset) : query).all();
+      },
+      countFirstSeenAfter: (at) => countWhere(feedWhere({ ...request, firstSeenAfter: at })),
+    };
   }
 
   /**
    * One page of the Jobs matching the request, in Feed order, and how many match in all.
-   * A page past the end shows the last page. Only the page's Jobs are read in full.
+   * A page past the end shows the last page.
    */
-  function feedRowsPage(request: FeedRequest, requestedPage: number) {
-    const ids = filtersByLocation(request) ? matchingJobIds(request) : null;
-    const total = ids ? ids.length : countMatching(request);
+  function feedRowsPage(matching: MatchingJobs, requestedPage: number) {
+    const total = matching.count();
     const pageCount = Math.max(1, Math.ceil(total / FEED_PAGE_SIZE));
     const page = Math.min(Math.max(1, requestedPage), pageCount);
     const offset = (page - 1) * FEED_PAGE_SIZE;
-    const rows = ids
-      ? feedRowsById(ids.slice(offset, offset + FEED_PAGE_SIZE))
-      : fromJobs(feedColumns)
-          .where(feedWhere(request))
-          .orderBy(...feedOrder)
-          .limit(FEED_PAGE_SIZE)
-          .offset(offset)
-          .all();
+    const rows = matching.rows({ offset, limit: FEED_PAGE_SIZE });
     const paging: FeedPaging = { page, pageCount, total, from: rows.length ? offset + 1 : 0, to: offset + rows.length };
     return { rows, paging };
   }
@@ -230,7 +248,7 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
     db.select({ at: feedVisits.lastVisitAt }).from(feedVisits).where(eq(feedVisits.userId, userId)).get()?.at;
 
   /** Feed rows as cards: "new" judged against `lastVisit`, posted days by `now`. */
-  function toFeedJobs(rows: ReturnType<typeof feedRows>, now: Date, lastVisit: Date | undefined): FeedJob[] {
+  function toFeedJobs(rows: FeedRow[], now: Date, lastVisit: Date | undefined): FeedJob[] {
     return rows.map((job) => ({
       ...job,
       isNew: !lastVisit || job.firstSeenAt > lastVisit,
@@ -241,17 +259,11 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
   /** Open, untriaged Jobs from unblocked Companies matching `filters`, best fit first, then newest. */
   function feedJobs(filters: FeedFilters): FeedJob[] {
     const now = ports.clock.now();
-    return toFeedJobs(feedRows({ filters, now }), now, lastFeedVisit());
-  }
-
-  /** How many Jobs match the request, without loading full rows. */
-  function countMatching(request: FeedRequest): number {
-    if (filtersByLocation(request)) return matchingJobIds(request).length;
-    return fromJobs({ n: count() }).where(feedWhere(request)).get()!.n;
+    return toFeedJobs(matchingJobs({ filters, now }).rows(), now, lastFeedVisit());
   }
 
   /** How many Jobs the Feed shows for `filters`, without loading them. */
-  const countFeedJobs = (filters: FeedFilters): number => countMatching({ filters, now: ports.clock.now() });
+  const countFeedJobs = (filters: FeedFilters): number => matchingJobs({ filters, now: ports.clock.now() }).count();
 
   function listViews(): SavedView[] {
     return db
@@ -306,10 +318,11 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
         await fit.refreshFitScores();
         const now = ports.clock.now();
         const lastVisit = lastFeedVisit();
-        const { rows, paging } = feedRowsPage({ filters, now }, requestedPage);
+        const matching = matchingJobs({ filters, now });
+        const { rows, paging } = feedRowsPage(matching, requestedPage);
         const jobs = toFeedJobs(rows, now, lastVisit);
         // New across every page, not just this one: never visited means all are new.
-        const newCount = lastVisit ? countMatching({ filters, now, firstSeenAfter: lastVisit }) : paging.total;
+        const newCount = lastVisit ? matching.countFirstSeenAfter(lastVisit) : paging.total;
         // Only asking for page 1 counts as a visit, so paging on doesn't clear "new" on Jobs not yet seen
         // (nor does a later page that falls back to page 1 because the list shrank).
         if (requestedPage === 1) recordFeedVisit();
