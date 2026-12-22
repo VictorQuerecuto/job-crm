@@ -27,6 +27,7 @@ afterEach(() => {
 export function createTestCrm(options: Pick<CrmDeps, "inactiveAfterFailures"> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "job-crm-test-"));
   const database = openDatabase(join(dir, "test.db"));
+  // Wraps the connection's prepare() for its lifetime; it records only inside dbReads.during().
   const dbReads = new DatabaseReads(database.sqlite);
   const ports = {
     http: new ReplayHttpClient(),
