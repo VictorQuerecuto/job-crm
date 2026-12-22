@@ -1,7 +1,7 @@
 import { and, asc, count, desc, eq, gt, gte, inArray, isNull, not, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { SelectedFields } from "drizzle-orm/sqlite-core";
 import type { CoreContext } from "./context";
-import { companies, feedVisits, jobs, savedViews, type Company } from "./db/schema";
+import { applications, companies, feedVisits, jobs, savedViews, type Company } from "./db/schema";
 import {
   cleanKeywords,
   type FeedFilters,
@@ -14,6 +14,7 @@ import type { Fit } from "./fit";
 import type { Settings } from "./settings";
 import { loadLooseFilterConfig } from "./loose-filter";
 import { sanitizeDescription } from "./sanitize-html";
+import type { ApplicationStatus } from "./status";
 
 export interface FeedJob {
   id: number;
@@ -70,6 +71,8 @@ export interface JobDetail extends Omit<FeedJob, "isNew" | "postedDaysAgo"> {
   description: string;
   lastSeenAt: Date;
   state: "open" | "closed";
+  /** The Application saving this Job created, or null if it hasn't been saved. */
+  application: { id: number; status: ApplicationStatus } | null;
 }
 
 const DAY_MS = 86_400_000;
@@ -338,10 +341,24 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
        * The description is third-party HTML, returned sanitized and safe to render.
        */
       async getJob(id: number): Promise<JobDetail | null> {
-        const row = fromJobs({ ...feedColumns, description: jobs.description, lastSeenAt: jobs.lastSeenAt, state: jobs.state })
+        const row = fromJobs({
+          ...feedColumns,
+          description: jobs.description,
+          lastSeenAt: jobs.lastSeenAt,
+          state: jobs.state,
+          applicationId: applications.id,
+          applicationStatus: applications.status,
+        })
+          .leftJoin(applications, eq(applications.jobId, jobs.id))
           .where(and(eq(jobs.userId, userId), eq(jobs.id, id)))
           .get();
-        return row ? { ...row, description: sanitizeDescription(row.description) } : null;
+        if (!row) return null;
+        const { applicationId, applicationStatus, ...job } = row;
+        return {
+          ...job,
+          description: sanitizeDescription(job.description),
+          application: applicationId != null && applicationStatus != null ? { id: applicationId, status: applicationStatus } : null,
+        };
       },
 
       /** Hides a Job from the Feed for good; re-syncs never resurface it. */

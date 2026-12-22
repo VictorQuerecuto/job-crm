@@ -35,3 +35,32 @@ describe("a Job's description, as getJob returns it", () => {
     expect(await shownDescription('<p title="a>b" onmouseover="alert(1)">ok</p>')).toBe("<p>ok</p>");
   });
 });
+
+describe("a Job's Application, as getJob returns it", () => {
+  async function manualJob() {
+    const { crm } = createTestCrm();
+    const { id } = await crm.addManualJob({ company: "Acme", title: "Engineer", url: "https://acme.example/1", description: "<p>Hi</p>" });
+    return { crm, id };
+  }
+
+  it("is null until the Job is saved", async () => {
+    const { crm, id } = await manualJob();
+    expect((await crm.getJob(id))!.application).toBeNull();
+  });
+
+  it("is the saved Application's id and current status", async () => {
+    const { crm, id } = await manualJob();
+    const saved = await crm.saveJob(id);
+    expect((await crm.getJob(id))!.application).toEqual({ id: saved.id, status: "Saved" });
+
+    await crm.changeStatus(saved.id, "Applied");
+    expect((await crm.getJob(id))!.application).toEqual({ id: saved.id, status: "Applied" });
+  });
+
+  it("exists for a dismissed Job saved from its page", async () => {
+    const { crm, id } = await manualJob();
+    await crm.dismissJob(id);
+    const saved = await crm.saveJob(id);
+    expect((await crm.getJob(id))!.application).toEqual({ id: saved.id, status: "Saved" });
+  });
+});

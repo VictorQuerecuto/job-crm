@@ -6,13 +6,16 @@ import { getCrm } from "@/server/crm";
 import { revalidateApplication } from "./revalidate";
 
 /**
- * Feed card "Save": creates (or finds) the Application in Saved. No redirect, so like Dismiss
- * the user stays on the Feed page they were on (its URL keeps the page) and the Job drops off it.
+ * "Save" on a Feed card or a job page: creates (or finds) the Application in Saved. No redirect, so
+ * the user stays where they were: on the Feed page (its URL keeps the page) the Job drops off it,
+ * and the job page re-renders in its saved state.
  */
 export async function saveJob(form: FormData): Promise<void> {
-  await getCrm().saveJob(Number(form.get("jobId")));
+  const jobId = Number(form.get("jobId"));
+  await getCrm().saveJob(jobId);
   revalidatePath("/applications");
   revalidatePath("/");
+  revalidatePath(`/jobs/${jobId}`);
 }
 
 /** Status select on the board and the Application page. The status machine rejects invalid moves. */
