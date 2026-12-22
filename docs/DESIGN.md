@@ -97,11 +97,16 @@ The visual style takes inspiration from Perplexity's "Automate Your Job Search" 
 | `surface` | `#FFFFFF` | Cards, panels |
 | `surface-muted` | `#F3F0EA` | Soft blocks, hover, empty states |
 | `border` | `rgba(28,28,28,0.08)` | 1px hairlines on cards and dividers |
+| `border-strong` | `rgba(28,28,28,0.24)` | Focused inputs and fields |
 | `ink` | `#0B2833` | Serif headings (deep teal-navy) |
 | `text` | `#1C1C1C` | Body text |
 | `text-muted` | `#6B6B6B` | Secondary text, metadata |
 | `primary` | `#252525` | Primary buttons (pill, light text) |
+| `primary-hover` | `#000000` | Primary button hover |
 | `success` | green (check icons) | Done/positive states |
+| `info-soft` | `#E8EFF2` | Neutral info pills (e.g. Remote), with `ink` text |
+| `warning` / `warning-soft` / `warning-edge` | `#8A4B00` / `#FBECD3` / `#E8B86A` | Due follow-ups: pill text, pill tint, card accent edge |
+| `danger` | `#A33A2A` | Form errors |
 | `footer-dark` | `#15171B` | Optional dark band/sidebar accent |
 
 **Typography**
