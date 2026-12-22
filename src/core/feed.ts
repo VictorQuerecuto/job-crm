@@ -293,24 +293,26 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
        * Opening the Feed page: picks the filters (the `view` SavedView's, else those
        * in the URL query), rescores if the profile changed, lists the URL's `page` of
        * matching Jobs (50 a page) with "new" judged against the previous visit, counts
-       * new Jobs across every page, then records this visit if it is page 1.
+       * new Jobs across every page, then records this visit if page 1 was asked for.
        */
       async openFeed(query: FeedQuery | URLSearchParams = {}): Promise<FeedPage> {
         const param = (name: string) => (query instanceof URLSearchParams ? query.get(name) : first(query[name])) ?? undefined;
         const viewId = Number(param("view"));
-        const requestedPage = Number.parseInt(param("page") ?? "", 10);
+        const pageParam = Number.parseInt(param("page") ?? "", 10);
+        const requestedPage = Number.isFinite(pageParam) ? pageParam : 1;
         const view = Number.isInteger(viewId) && viewId > 0 ? getView(viewId) : null;
         const filters =
           view?.filters ?? (query instanceof URLSearchParams ? feedFiltersFromSearchParams(query) : feedFiltersFromQuery(query));
         await fit.refreshFitScores();
         const now = ports.clock.now();
         const lastVisit = lastFeedVisit();
-        const { rows, paging } = feedRowsPage({ filters, now }, Number.isFinite(requestedPage) ? requestedPage : 1);
+        const { rows, paging } = feedRowsPage({ filters, now }, requestedPage);
         const jobs = toFeedJobs(rows, now, lastVisit);
         // New across every page, not just this one: never visited means all are new.
         const newCount = lastVisit ? countMatching({ filters, now, firstSeenAfter: lastVisit }) : paging.total;
-        // Only page 1 counts as a visit, so paging on doesn't clear "new" on Jobs not yet seen.
-        if (paging.page === 1) recordFeedVisit();
+        // Only asking for page 1 counts as a visit, so paging on doesn't clear "new" on Jobs not yet seen
+        // (nor does a later page that falls back to page 1 because the list shrank).
+        if (requestedPage === 1) recordFeedVisit();
         return { filters, view, views: listViews(), jobs, newCount, paging };
       },
 

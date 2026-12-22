@@ -393,6 +393,18 @@ describe("Feed paging", () => {
     expect(afterVisit.jobs.some((j) => j.isNew)).toBe(false);
   });
 
+  it("a later page that falls back to page 1 does not count as a visit", async () => {
+    const { crm, clock } = await crmWithJobs(manyPostings(30));
+    clock.set("2026-12-22T09:00:00Z");
+
+    const clamped = await crm.openFeed({ page: "2" });
+    expect(clamped.paging.page).toBe(1);
+    expect((await crm.openFeed({ page: "2" })).newCount).toBe(30);
+
+    await crm.openFeed({ page: "1" });
+    expect((await crm.openFeed({ page: "2" })).newCount).toBe(0);
+  });
+
   it("counts only new Jobs matching the filters, location filters included", async () => {
     const { crm, http, clock } = createTestCrm();
     await crm.seedCompanies([{ name: "Acme", platform: "greenhouse", slug: "acme" }]);
