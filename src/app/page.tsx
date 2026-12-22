@@ -1,6 +1,7 @@
-import { ArrowUpRight, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Plus, Search, X } from "lucide-react";
 import Link from "next/link";
-import type { FeedJob, SavedView } from "@/core/crm";
+import type { ReactNode } from "react";
+import type { FeedJob, FeedPage as FeedPageData, SavedView } from "@/core/crm";
 import {
   FEED_LOCATION_LABELS,
   FEED_LOCATIONS,
@@ -8,6 +9,7 @@ import {
   type FeedLocation,
   type FeedQuery,
   feedFiltersToQuery,
+  feedPageQuery,
 } from "@/core/feed-filters";
 import { getCrm } from "@/server/crm";
 import { SaveJobButton } from "./applications/save-job-button";
@@ -22,7 +24,8 @@ export const dynamic = "force-dynamic";
 const DAY_OPTIONS = [1, 7, 30];
 
 export default async function FeedPage({ searchParams }: { searchParams: Promise<FeedQuery> }) {
-  const { filters, view: selectedView, views, jobs, newCount } = await getCrm().openFeed(await searchParams);
+  const feed = await getCrm().openFeed(await searchParams);
+  const { filters, view: selectedView, views, jobs, newCount, paging } = feed;
 
   return (
     <main className="page">
@@ -63,7 +66,7 @@ export default async function FeedPage({ searchParams }: { searchParams: Promise
                 ]}
               />
               <div className="digest__count">
-                {jobs.length} open {jobs.length === 1 ? "job" : "jobs"}
+                {formatCount(paging.total)} open {paging.total === 1 ? "job" : "jobs"}
               </div>
             </div>
             {newCount > 0 && <StatusPill tone="success">{newCount} new since last visit</StatusPill>}
@@ -78,7 +81,13 @@ export default async function FeedPage({ searchParams }: { searchParams: Promise
             </p>
           </Card>
         ) : (
-          jobs.map((job) => <JobCard key={job.id} job={job} />)
+          <>
+            <FeedPager feed={feed} />
+            {jobs.map((job) => (
+              <JobCard key={job.id} job={job} />
+            ))}
+            <FeedPager feed={feed} />
+          </>
         )}
       </div>
     </main>
@@ -177,6 +186,46 @@ function FeedFilterBar({
     </section>
   );
 }
+
+/** "Showing 51–100 of 24,196" with Previous/Next links that keep the SavedView or filters. */
+function FeedPager({ feed }: { feed: Pick<FeedPageData, "paging" | "view" | "filters"> }) {
+  const { page, pageCount, from, to, total } = feed.paging;
+  const href = (target: number) => {
+    const qs = feedPageQuery(feed, target);
+    return qs ? `/?${qs}` : "/";
+  };
+  return (
+    <nav className="row spread" aria-label="Feed pages">
+      <MetaLabel items={[`Showing ${formatCount(from)}–${formatCount(to)} of ${formatCount(total)}`]} />
+      <div className="row">
+        <PagerLink href={page > 1 ? href(page - 1) : null} rel="prev">
+          <ArrowLeft size={14} strokeWidth={1.5} /> Previous
+        </PagerLink>
+        <PagerLink href={page < pageCount ? href(page + 1) : null} rel="next">
+          Next <ArrowRight size={14} strokeWidth={1.5} />
+        </PagerLink>
+      </div>
+    </nav>
+  );
+}
+
+/** A pager step: a pill link, or the same pill greyed out (not a link) when there is no page that way. */
+function PagerLink({ href, rel, children }: { href: string | null; rel: "prev" | "next"; children: ReactNode }) {
+  if (href) {
+    return (
+      <PillLink href={href} rel={rel}>
+        {children}
+      </PillLink>
+    );
+  }
+  return (
+    <span className="pill-button pill-button--secondary" aria-disabled="true">
+      {children}
+    </span>
+  );
+}
+
+const formatCount = (n: number) => n.toLocaleString("en-US");
 
 function JobCard({ job }: { job: FeedJob }) {
   return (

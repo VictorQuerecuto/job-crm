@@ -62,7 +62,8 @@ export function cleanKeywords(keywords: string[] | undefined): string[] {
 
 /**
  * Feed filters as URL search params: `q` include, `not` exclude (comma-separated), `loc` (repeated), `days`,
- * `fit` minimum fit score, `since` first-seen instant (ISO).
+ * `fit` minimum fit score, `since` first-seen instant (ISO). The Feed page also reads `view` (a SavedView id)
+ * and `page` (see feedPageQuery).
  */
 export type FeedQuery = Record<string, string | string[] | undefined>;
 
@@ -83,14 +84,19 @@ export function feedFiltersFromQuery(query: FeedQuery): FeedFilters {
   return filters;
 }
 
-/** The same, from URLSearchParams (a link, a form's hidden query string). */
-export function feedFiltersFromSearchParams(params: URLSearchParams): FeedFilters {
+/** URLSearchParams (a link, a form's hidden query string) as a FeedQuery: repeated keys become arrays. */
+export function feedQueryFromSearchParams(params: URLSearchParams): FeedQuery {
   const query: FeedQuery = {};
   for (const key of new Set(params.keys())) {
     const values = params.getAll(key);
     query[key] = values.length === 1 ? values[0] : values;
   }
-  return feedFiltersFromQuery(query);
+  return query;
+}
+
+/** Feed filters from URLSearchParams. */
+export function feedFiltersFromSearchParams(params: URLSearchParams): FeedFilters {
+  return feedFiltersFromQuery(feedQueryFromSearchParams(params));
 }
 
 export function feedFiltersToQuery(filters: FeedFilters): string {
@@ -101,6 +107,16 @@ export function feedFiltersToQuery(filters: FeedFilters): string {
   if (filters.postedWithinDays) params.set("days", String(filters.postedWithinDays));
   if (filters.minFit != null) params.set("fit", String(filters.minFit));
   if (filters.firstSeenSince) params.set("since", filters.firstSeenSince.toISOString());
+  return params.toString();
+}
+
+/**
+ * The query string for one page of the Feed: the selected SavedView (`view`), else the filters,
+ * plus `page` when past the first. Filter links leave `page` out, so changing a filter goes back to page 1.
+ */
+export function feedPageQuery({ view, filters }: { view: { id: number } | null; filters: FeedFilters }, page: number): string {
+  const params = new URLSearchParams(view ? { view: String(view.id) } : feedFiltersToQuery(filters));
+  if (page > 1) params.set("page", String(page));
   return params.toString();
 }
 
