@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { feedFiltersToQuery } from "@/core/feed-filters";
+import { feedFiltersToQuery, feedPageQuery } from "@/core/feed-filters";
 import { createTestCrm } from "@/test/harness";
 
 const ACME_BOARD = "https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true";
@@ -411,5 +411,34 @@ describe("Feed paging", () => {
     await crm.sync();
 
     expect((await crm.openFeed({ loc: "orlando", page: "3" })).newCount).toBe(55);
+  });
+
+  it("carries the page across a SavedView and URL filters", async () => {
+    const { crm } = await crmWithJobs([
+      ...manyPostings(60).map((p) => ({ ...p, location: "Orlando, FL" })),
+      ...manyPostings(60, "Frontend Engineer"),
+    ]);
+    const orlando = await crm.saveView("Orlando", { locations: ["orlando"] });
+    const open = (query: string) => crm.openFeed(new URLSearchParams(query));
+
+    const viewPage = await open(feedPageQuery({ view: orlando, filters: orlando.filters }, 2));
+    expect(viewPage.view?.name).toBe("Orlando");
+    expect(viewPage.paging).toEqual({ page: 2, pageCount: 2, total: 60, from: 51, to: 60 });
+    expect(viewPage.jobs.every((j) => j.location === "Orlando, FL")).toBe(true);
+
+    const filtered = await open(feedPageQuery({ view: null, filters: { include: ["frontend"] } }, 2));
+    expect(filtered.filters).toEqual({ include: ["frontend"] });
+    expect(filtered.paging).toEqual({ page: 2, pageCount: 2, total: 60, from: 51, to: 60 });
+    expect(filtered.jobs.every((j) => j.title.startsWith("Frontend"))).toBe(true);
+  });
+
+  it("changing a filter goes back to page 1", async () => {
+    const { crm } = await crmWithJobs(manyPostings(120));
+    const onPage2 = await crm.openFeed(new URLSearchParams(feedPageQuery({ view: null, filters: {} }, 2)));
+
+    const changed = { ...onPage2.filters, include: ["backend"] };
+
+    expect((await crm.openFeed(new URLSearchParams(feedFiltersToQuery(changed)))).paging.page).toBe(1);
+    expect(feedPageQuery({ view: null, filters: changed }, 1)).toBe("q=backend");
   });
 });
