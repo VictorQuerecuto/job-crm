@@ -164,6 +164,12 @@ a {
   background: var(--surface-muted);
 }
 
+.pill-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+  pointer-events: none;
+}
+
 .pill-input {
   display: flex;
   align-items: center;

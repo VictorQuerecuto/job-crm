@@ -17,7 +17,7 @@ export type { BackupResult } from "./backup";
 export type { ManualJobInput, SeedCompany } from "./companies";
 export { manualSlug } from "./companies";
 export type { CoreContext } from "./context";
-export type { FeedJob, FeedPage, JobDetail, SavedView } from "./feed";
+export type { FeedJob, FeedPage, FeedPaging, JobDetail, SavedView } from "./feed";
 export type { Profile } from "./fit";
 export type { LooseFilterConfig } from "./loose-filter";
 export type { FitSettings, NotificationSettings } from "./settings";
