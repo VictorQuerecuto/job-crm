@@ -30,18 +30,18 @@ export interface FeedFilters {
 }
 
 /** The only fields the location filters look at: they run in memory, so Feed reads stay narrow. */
-export interface LocatedJob {
+export interface JobLocation {
   location: string;
   remote: boolean;
 }
 
-const isRemote = (job: LocatedJob) => job.remote || /\bremote\b/i.test(job.location);
+const isRemote = (job: JobLocation) => job.remote || /\bremote\b/i.test(job.location);
 
 /**
  * Manually added Jobs skip the loose filter, so Remote-US checks the location
  * is in the US rather than trusting the remote flag alone.
  */
-const LOCATION_MATCHERS: Record<FeedLocation, (job: LocatedJob, extraUsLocations: string[]) => boolean> = {
+const LOCATION_MATCHERS: Record<FeedLocation, (job: JobLocation, extraUsLocations: string[]) => boolean> = {
   "remote-us": (job, extra) => isRemote(job) && isUsLocation(job.location, extra),
   orlando: (job) => /\borlando\b/i.test(job.location),
   florida: (job) => isFloridaLocation(job.location),
@@ -51,7 +51,7 @@ const LOCATION_MATCHERS: Record<FeedLocation, (job: LocatedJob, extraUsLocations
  * True when the Job is in any of `locations` (or `locations` is empty).
  * `extraUsLocations`: the loose-filter Setting's extra location terms, which also count as US here.
  */
-export function matchesFeedLocations(job: LocatedJob, locations: FeedLocation[] = [], extraUsLocations: string[] = []): boolean {
+export function matchesFeedLocations(job: JobLocation, locations: FeedLocation[] = [], extraUsLocations: string[] = []): boolean {
   return locations.length === 0 || locations.some((l) => LOCATION_MATCHERS[l]?.(job, extraUsLocations));
 }
 

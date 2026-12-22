@@ -1,4 +1,5 @@
 import { and, asc, count, desc, eq, gte, inArray, isNull, not, notInArray, or, sql, type SQL } from "drizzle-orm";
+import type { SelectedFields } from "drizzle-orm/sqlite-core";
 import type { CoreContext } from "./context";
 import { companies, feedVisits, jobs, savedViews, type Company } from "./db/schema";
 import {
@@ -59,6 +60,12 @@ export interface JobDetail extends Omit<FeedJob, "isNew" | "postedDaysAgo"> {
 
 const DAY_MS = 86_400_000;
 
+/** One Feed read: the filters, judged against one instant of the Clock. */
+interface FeedRequest {
+  filters: FeedFilters;
+  now: Date;
+}
+
 const feedColumns = {
   id: jobs.id,
   companyId: companies.id,
@@ -74,7 +81,7 @@ const feedColumns = {
 };
 
 /** All the location filters need: they run in memory over these, never over full rows. */
-const locatedColumns = { id: jobs.id, location: jobs.location, remote: jobs.remote };
+const locationColumns = { id: jobs.id, location: jobs.location, remote: jobs.remote };
 
 /** Feed order: best fit first, then newest. The jobs_feed_order index serves it. */
 const feedOrder = [desc(jobs.fitScore), desc(jobs.postedAt), desc(jobs.id)];
@@ -113,7 +120,7 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
    * The Feed's base conditions (open, untriaged Jobs from unblocked Companies) plus
    * every filter except location, all evaluated by the database.
    */
-  function feedWhere(filters: FeedFilters, now: Date): SQL {
+  function feedWhere({ filters, now }: FeedRequest): SQL {
     const conditions: SQL[] = [
       eq(jobs.userId, userId),
       eq(jobs.state, "open"),
@@ -134,17 +141,18 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
     return and(...conditions)!;
   }
 
-  /** Ids of the Jobs matching `filters`, in Feed order. Reads only the narrow fields the location filters need. */
-  function locatedJobIds(filters: FeedFilters, now: Date): number[] {
+  /** Jobs joined to their Company: every Feed read starts here. */
+  const fromJobs = <T extends SelectedFields>(columns: T) =>
+    db.select(columns).from(jobs).innerJoin(companies, eq(jobs.companyId, companies.id));
+
+  /** Ids of the Jobs passing every filter, in Feed order. Reads only the narrow fields the location filters need. */
+  function matchingJobIds(request: FeedRequest): number[] {
     const extraUsLocations = loadLooseFilterConfig(settings).extraLocations;
-    return db
-      .select(locatedColumns)
-      .from(jobs)
-      .innerJoin(companies, eq(jobs.companyId, companies.id))
-      .where(feedWhere(filters, now))
+    return fromJobs(locationColumns)
+      .where(feedWhere(request))
       .orderBy(...feedOrder)
       .all()
-      .filter((job) => matchesFeedLocations(job, filters.locations, extraUsLocations))
+      .filter((job) => matchesFeedLocations(job, request.filters.locations, extraUsLocations))
       .map((job) => job.id);
   }
 
@@ -152,10 +160,7 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
   function feedRowsById(ids: number[]) {
     const byId = new Map<number, Omit<FeedJob, "isNew" | "postedDaysAgo">>();
     for (let i = 0; i < ids.length; i += ID_BATCH) {
-      const rows = db
-        .select(feedColumns)
-        .from(jobs)
-        .innerJoin(companies, eq(jobs.companyId, companies.id))
+      const rows = fromJobs(feedColumns)
         .where(and(eq(jobs.userId, userId), inArray(jobs.id, ids.slice(i, i + ID_BATCH))))
         .all();
       for (const row of rows) byId.set(row.id, row);
@@ -163,14 +168,17 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
     return ids.flatMap((id) => byId.get(id) ?? []);
   }
 
-  /** Full rows of the Jobs matching `filters`, in Feed order; only matching Jobs are read in full. */
-  function feedRows(filters: FeedFilters, now: Date) {
-    if (filters.locations?.length) return feedRowsById(locatedJobIds(filters, now));
-    return db
-      .select(feedColumns)
-      .from(jobs)
-      .innerJoin(companies, eq(jobs.companyId, companies.id))
-      .where(feedWhere(filters, now))
+  /**
+   * Location filters run in memory, so with any set the matching ids are found first
+   * (over narrow rows); otherwise the database applies every filter on its own.
+   */
+  const filtersByLocation = ({ filters }: FeedRequest) => Boolean(filters.locations?.length);
+
+  /** Full rows of the Jobs matching the request, in Feed order; only matching Jobs are read in full. */
+  function feedRows(request: FeedRequest) {
+    if (filtersByLocation(request)) return feedRowsById(matchingJobIds(request));
+    return fromJobs(feedColumns)
+      .where(feedWhere(request))
       .orderBy(...feedOrder)
       .all();
   }
@@ -183,7 +191,7 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
       .from(feedVisits)
       .where(eq(feedVisits.userId, userId))
       .get()?.at;
-    return feedRows(filters, now).map((job) => ({
+    return feedRows({ filters, now }).map((job) => ({
       ...job,
       isNew: !lastVisit || job.firstSeenAt > lastVisit,
       postedDaysAgo: job.postedAt ? Math.max(0, Math.floor((now.getTime() - job.postedAt.getTime()) / DAY_MS)) : null,
@@ -192,14 +200,9 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
 
   /** How many Jobs the Feed shows for `filters`, without loading them. */
   function countFeedJobs(filters: FeedFilters): number {
-    const now = ports.clock.now();
-    if (filters.locations?.length) return locatedJobIds(filters, now).length;
-    return db
-      .select({ n: count() })
-      .from(jobs)
-      .innerJoin(companies, eq(jobs.companyId, companies.id))
-      .where(feedWhere(filters, now))
-      .get()!.n;
+    const request = { filters, now: ports.clock.now() };
+    if (filtersByLocation(request)) return matchingJobIds(request).length;
+    return fromJobs({ n: count() }).where(feedWhere(request)).get()!.n;
   }
 
   function listViews(): SavedView[] {
@@ -264,10 +267,7 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
        * The description is third-party HTML, returned sanitized and safe to render.
        */
       async getJob(id: number): Promise<JobDetail | null> {
-        const row = db
-          .select({ ...feedColumns, description: jobs.description, lastSeenAt: jobs.lastSeenAt, state: jobs.state })
-          .from(jobs)
-          .innerJoin(companies, eq(jobs.companyId, companies.id))
+        const row = fromJobs({ ...feedColumns, description: jobs.description, lastSeenAt: jobs.lastSeenAt, state: jobs.state })
           .where(and(eq(jobs.userId, userId), eq(jobs.id, id)))
           .get();
         return row ? { ...row, description: sanitizeDescription(row.description) } : null;
