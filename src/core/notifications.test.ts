@@ -126,3 +126,23 @@ describe("notification threshold setting", () => {
     expect(await crm.getNotificationSettings()).toEqual({ fitThreshold: 55 });
   });
 });
+
+describe("new-matches count", () => {
+  it("is how many Jobs the Feed shows at the link", async () => {
+    const { crm, http, clock } = await harnessWithBoard([strong(1, "Old Java Engineer")]);
+    await crm.updateNotificationSettings({ fitThreshold: 50 });
+    clock.set("2026-12-21T07:00:00Z");
+    await crm.sync();
+
+    http.respond(ACME_BOARD, {
+      status: 200,
+      body: greenhouseBoard([strong(1, "Old Java Engineer"), strong(2), strong(3, "Platform Engineer, Java"), weak(4)]),
+    });
+    clock.set("2026-12-21T13:00:00Z");
+    const { newMatches } = await crm.sync();
+
+    const feed = await crm.openFeed(new URL(newMatches.href, "http://localhost").searchParams);
+    expect(newMatches.count).toBe(2);
+    expect(feed.jobs).toHaveLength(newMatches.count);
+  });
+});
