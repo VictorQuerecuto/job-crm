@@ -441,4 +441,19 @@ describe("Feed paging", () => {
     expect((await crm.openFeed(new URLSearchParams(feedFiltersToQuery(changed)))).paging.page).toBe(1);
     expect(feedPageQuery({ view: null, filters: changed }, 1)).toBe("q=backend");
   });
+
+  it("after dismissing or saving a Job, the same page shows the rest, and a page past the end shows the last page", async () => {
+    const { crm } = await crmWithJobs(manyPostings(101));
+    const page2 = await crm.openFeed({ page: "2" });
+    const [last] = (await crm.openFeed({ page: "3" })).jobs;
+    const [dismissed, saved, ...rest] = page2.jobs;
+
+    await crm.dismissJob(dismissed.id);
+    await crm.saveJob(saved.id);
+    const after = await crm.openFeed({ page: "2" });
+
+    expect(after.paging).toEqual({ page: 2, pageCount: 2, total: 99, from: 51, to: 99 });
+    expect(after.jobs.map((j) => j.id)).toEqual([...rest, last].map((j) => j.id));
+    expect((await crm.openFeed({ page: "3" })).paging).toEqual(after.paging);
+  });
 });
