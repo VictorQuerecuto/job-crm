@@ -168,6 +168,15 @@ describe("SavedViews", () => {
     expect(await crm.getView(orlando.id)).toBeNull();
   });
 
+  it("a saved first-seen instant comes back as the same instant", async () => {
+    const { crm } = createTestCrm();
+    const since = new Date("2026-12-01T12:00:00Z");
+    const view = await crm.saveView("Since", { firstSeenSince: since, minFit: 50 });
+
+    expect((await crm.getView(view.id))?.filters).toEqual({ firstSeenSince: since, minFit: 50 });
+    expect((await crm.listViews())[0].filters).toEqual({ firstSeenSince: since, minFit: 50 });
+  });
+
   it("saving under an existing name replaces that view's filters", async () => {
     const { crm } = createTestCrm();
     await crm.saveView("Mine", { include: ["backend"] });

@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, not, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, not, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { CoreContext } from "./context";
 import { companies, feedVisits, jobs, savedViews, type Company } from "./db/schema";
 import {
@@ -89,10 +89,18 @@ const titleContains = (keyword: string) => sql`lower(${jobs.title}) like ${`%${e
 
 const viewColumns = { id: savedViews.id, name: savedViews.name, filters: savedViews.filters };
 
+/** Filters as stored: JSON, so the first-seen instant comes back as an ISO string. */
+type StoredFilters = Omit<FeedFilters, "firstSeenSince"> & { firstSeenSince?: string };
+
+function parseFilters(json: string): FeedFilters {
+  const { firstSeenSince, ...rest } = JSON.parse(json) as StoredFilters;
+  return firstSeenSince ? { ...rest, firstSeenSince: new Date(firstSeenSince) } : rest;
+}
+
 const toSavedView = (row: { id: number; name: string; filters: string }): SavedView => ({
   id: row.id,
   name: row.name,
-  filters: JSON.parse(row.filters) as FeedFilters,
+  filters: parseFilters(row.filters),
 });
 
 const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
@@ -117,11 +125,12 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
     if (include.length > 0) conditions.push(or(...include.map(titleContains))!);
     for (const keyword of cleanKeywords(filters.exclude)) conditions.push(not(titleContains(keyword)));
     if (filters.postedWithinDays != null && filters.postedWithinDays > 0) {
-      const cutoff = now.getTime() - filters.postedWithinDays * DAY_MS;
-      conditions.push(sql`coalesce(${jobs.postedAt}, ${jobs.firstSeenAt}) >= ${cutoff}`);
+      const cutoff = new Date(now.getTime() - filters.postedWithinDays * DAY_MS);
+      // Posted date, else first seen: spelled out so each side compares a typed column.
+      conditions.push(or(gte(jobs.postedAt, cutoff), and(isNull(jobs.postedAt), gte(jobs.firstSeenAt, cutoff)))!);
     }
-    if (filters.minFit != null) conditions.push(sql`${jobs.fitScore} >= ${filters.minFit}`);
-    if (filters.firstSeenSince) conditions.push(sql`${jobs.firstSeenAt} >= ${new Date(filters.firstSeenSince).getTime()}`);
+    if (filters.minFit != null) conditions.push(gte(jobs.fitScore, filters.minFit));
+    if (filters.firstSeenSince) conditions.push(gte(jobs.firstSeenAt, filters.firstSeenSince));
     return and(...conditions)!;
   }
 
