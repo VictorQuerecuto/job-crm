@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowRight, ArrowUpRight, Plus, Search, X } from "lucide-react";
 import Link from "next/link";
-import type { FeedJob, FeedPaging, SavedView } from "@/core/crm";
+import type { ReactNode } from "react";
+import type { FeedJob, FeedPage as FeedPageData, SavedView } from "@/core/crm";
 import {
   FEED_LOCATION_LABELS,
   FEED_LOCATIONS,
@@ -23,7 +24,8 @@ export const dynamic = "force-dynamic";
 const DAY_OPTIONS = [1, 7, 30];
 
 export default async function FeedPage({ searchParams }: { searchParams: Promise<FeedQuery> }) {
-  const { filters, view: selectedView, views, jobs, newCount, paging } = await getCrm().openFeed(await searchParams);
+  const feed = await getCrm().openFeed(await searchParams);
+  const { filters, view: selectedView, views, jobs, newCount, paging } = feed;
 
   return (
     <main className="page">
@@ -80,11 +82,11 @@ export default async function FeedPage({ searchParams }: { searchParams: Promise
           </Card>
         ) : (
           <>
-            <FeedPager paging={paging} filters={filters} view={selectedView} />
+            <FeedPager feed={feed} />
             {jobs.map((job) => (
               <JobCard key={job.id} job={job} />
             ))}
-            <FeedPager paging={paging} filters={filters} view={selectedView} />
+            <FeedPager feed={feed} />
           </>
         )}
       </div>
@@ -186,37 +188,42 @@ function FeedFilterBar({
 }
 
 /** "Showing 51–100 of 24,196" with Previous/Next links that keep the SavedView or filters. */
-function FeedPager({ paging, filters, view }: { paging: FeedPaging; filters: FeedFilters; view: SavedView | null }) {
-  const href = (page: number) => {
-    const qs = feedPageQuery({ view, filters }, page);
+function FeedPager({ feed }: { feed: Pick<FeedPageData, "paging" | "view" | "filters"> }) {
+  const { page, pageCount, from, to, total } = feed.paging;
+  const href = (target: number) => {
+    const qs = feedPageQuery(feed, target);
     return qs ? `/?${qs}` : "/";
   };
   return (
     <nav className="row spread" aria-label="Feed pages">
       <span className="page-subtitle">
-        Showing {formatCount(paging.from)}–{formatCount(paging.to)} of {formatCount(paging.total)}
+        Showing {formatCount(from)}–{formatCount(to)} of {formatCount(total)}
       </span>
       <div className="row">
-        {paging.page > 1 ? (
-          <PillLink href={href(paging.page - 1)} rel="prev">
-            <ArrowLeft size={14} strokeWidth={1.5} /> Previous
-          </PillLink>
-        ) : (
-          <PillButton type="button" variant="secondary" disabled>
-            <ArrowLeft size={14} strokeWidth={1.5} /> Previous
-          </PillButton>
-        )}
-        {paging.page < paging.pageCount ? (
-          <PillLink href={href(paging.page + 1)} rel="next">
-            Next <ArrowRight size={14} strokeWidth={1.5} />
-          </PillLink>
-        ) : (
-          <PillButton type="button" variant="secondary" disabled>
-            Next <ArrowRight size={14} strokeWidth={1.5} />
-          </PillButton>
-        )}
+        <PagerLink href={page > 1 ? href(page - 1) : null} rel="prev">
+          <ArrowLeft size={14} strokeWidth={1.5} /> Previous
+        </PagerLink>
+        <PagerLink href={page < pageCount ? href(page + 1) : null} rel="next">
+          Next <ArrowRight size={14} strokeWidth={1.5} />
+        </PagerLink>
       </div>
     </nav>
+  );
+}
+
+/** A pager step: a pill link, or the same pill greyed out (not a link) when there is no page that way. */
+function PagerLink({ href, rel, children }: { href: string | null; rel: "prev" | "next"; children: ReactNode }) {
+  if (href) {
+    return (
+      <PillLink href={href} rel={rel}>
+        {children}
+      </PillLink>
+    );
+  }
+  return (
+    <span className="pill-button pill-button--secondary" aria-disabled="true">
+      {children}
+    </span>
   );
 }
 
