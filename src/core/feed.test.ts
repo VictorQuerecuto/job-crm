@@ -264,3 +264,65 @@ describe("opening the Feed", () => {
     expect((await crm.openFeed()).jobs[0]!.postedDaysAgo).toBe(3);
   });
 });
+
+describe("Feed filters in the database", () => {
+  it("title keywords are literal text: % and _ are not wildcards", async () => {
+    const { crm } = await crmWithJobs([
+      { title: "Backend Engineer", location: "Austin, TX" },
+      { title: "Back_end Engineer", location: "Austin, TX" },
+      { title: "100% Remote Engineer", location: "Austin, TX" },
+    ]);
+
+    expect((await crm.listFeed({ include: ["_end"] })).map((j) => j.title)).toEqual(["Back_end Engineer"]);
+    expect((await crm.listFeed({ include: ["0%"] })).map((j) => j.title)).toEqual(["100% Remote Engineer"]);
+    expect((await crm.listFeed({ exclude: ["d_e"] })).map((j) => j.title).sort()).toEqual([
+      "100% Remote Engineer",
+      "Back_end Engineer",
+      "Backend Engineer",
+    ]);
+  });
+
+  it("posted within N days falls back to first seen when the ATS gave no posted date", async () => {
+    const { crm, http, clock } = createTestCrm();
+    await crm.seedCompanies([{ name: "Acme", platform: "greenhouse", slug: "acme" }]);
+    const undated = (title: string, id: number) => ({
+      id,
+      title,
+      absolute_url: `https://boards.greenhouse.io/acme/jobs/${id}`,
+      location: { name: "Austin, TX" },
+      content: "",
+      first_published: null,
+    });
+    clock.set("2026-12-01T12:00:00Z");
+    http.respond(ACME_BOARD, { status: 200, body: JSON.stringify({ jobs: [undated("Old Engineer", 1)] }) });
+    await crm.sync();
+    clock.set("2026-12-20T12:00:00Z");
+    http.respond(ACME_BOARD, {
+      status: 200,
+      body: JSON.stringify({ jobs: [undated("Old Engineer", 1), undated("Fresh Engineer", 2)] }),
+    });
+    await crm.sync();
+    clock.set("2026-12-21T12:00:00Z");
+
+    expect((await crm.listFeed({ postedWithinDays: 7 })).map((j) => j.title)).toEqual(["Fresh Engineer"]);
+  });
+
+  it("selected locations combine with the other filters and keep Feed order", async () => {
+    const { crm, clock } = await crmWithJobs([
+      { title: "Backend Engineer", location: "Miami, FL", posted: "2026-12-18T12:00:00Z" },
+      { title: "Backend Engineer", location: "Orlando, FL", posted: "2026-12-20T12:00:00Z" },
+      { title: "Senior Backend Engineer", location: "Tampa, FL", posted: "2026-12-20T12:00:00Z" },
+      { title: "Backend Engineer", location: "Austin, TX", posted: "2026-12-20T12:00:00Z" },
+      { title: "Backend Engineer", location: "Jacksonville, FL", posted: "2026-12-19T12:00:00Z" },
+    ]);
+    clock.set("2026-12-21T12:00:00Z");
+
+    const feed = await crm.listFeed({ locations: ["florida"], exclude: ["senior"], postedWithinDays: 7 });
+
+    expect(feed.map(label)).toEqual([
+      "Backend Engineer @ Orlando, FL",
+      "Backend Engineer @ Jacksonville, FL",
+      "Backend Engineer @ Miami, FL",
+    ]);
+  });
+});
