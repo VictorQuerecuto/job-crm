@@ -304,7 +304,7 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
       /**
        * Opening the Feed page: picks the filters (the `view` SavedView's, else those
        * in the URL query), rescores if the profile changed, lists the URL's `page` of
-       * matching Jobs (50 a page) with "new" judged against the previous visit, counts
+       * matching Jobs (FEED_PAGE_SIZE a page) with "new" judged against the previous visit, counts
        * new Jobs across every page, then records this visit if page 1 was asked for.
        */
       async openFeed(urlQuery: FeedQuery | URLSearchParams = {}): Promise<FeedPage> {
