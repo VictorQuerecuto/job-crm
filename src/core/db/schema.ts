@@ -55,6 +55,8 @@ export const jobs = sqliteTable(
   (t) => [
     uniqueIndex("jobs_company_ats_job_id").on(t.companyId, t.atsJobId),
     index("jobs_user_state").on(t.userId, t.state),
+    /** Feed order (fit score, then posted date, newest first): read backwards, it needs no sort. */
+    index("jobs_feed_order").on(t.userId, t.state, t.fitScore, t.postedAt),
   ],
 );
 

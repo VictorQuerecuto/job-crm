@@ -22,6 +22,8 @@ export function openDatabase(path: string): OpenDatabase {
   const sqlite = new Database(path);
   sqlite.pragma("journal_mode = WAL");
   sqlite.pragma("foreign_keys = ON");
+  // SQLite's built-in lower() folds ASCII only; match JS toLowerCase (and Postgres lower()) for all of Unicode.
+  sqlite.function("lower", { deterministic: true }, (s: unknown) => (typeof s === "string" ? s.toLowerCase() : s));
   const db = drizzle(sqlite, { schema });
   migrate(db, { migrationsFolder: MIGRATIONS });
   return { db, sqlite, close: () => sqlite.close() };

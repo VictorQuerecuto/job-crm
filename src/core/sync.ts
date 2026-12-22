@@ -155,7 +155,7 @@ export function createSync({ db, ports, userId }: CoreContext, { settings, fit, 
       const boards = await mapWithConcurrency(targets, concurrency, (company) => syncCompany(company, looseFilter));
       await fit.rescoreAll();
       const matchFilters: FeedFilters = { minFit: loadNotificationSettings().fitThreshold, firstSeenSince: startedAt };
-      const newMatches = { count: feed.feedJobs(matchFilters).length, href: `/?${feedFiltersToQuery(matchFilters)}` };
+      const newMatches = { count: feed.countFeedJobs(matchFilters), href: `/?${feedFiltersToQuery(matchFilters)}` };
       if (options.notify && newMatches.count > 0) {
         await ports.notifier.notify({
           title: `${newMatches.count} new ${newMatches.count === 1 ? "match" : "matches"}`,

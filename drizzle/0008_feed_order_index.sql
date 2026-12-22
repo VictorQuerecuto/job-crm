@@ -1,0 +1,1 @@
+CREATE INDEX `jobs_feed_order` ON `jobs` (`user_id`,`state`,`fit_score`,`posted_at`);
