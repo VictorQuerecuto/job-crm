@@ -196,9 +196,7 @@ function FeedPager({ feed }: { feed: Pick<FeedPageData, "paging" | "view" | "fil
   };
   return (
     <nav className="row spread" aria-label="Feed pages">
-      <span className="page-subtitle">
-        Showing {formatCount(from)}–{formatCount(to)} of {formatCount(total)}
-      </span>
+      <MetaLabel items={[`Showing ${formatCount(from)}–${formatCount(to)} of ${formatCount(total)}`]} />
       <div className="row">
         <PagerLink href={page > 1 ? href(page - 1) : null} rel="prev">
           <ArrowLeft size={14} strokeWidth={1.5} /> Previous
