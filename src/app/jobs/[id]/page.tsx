@@ -1,6 +1,7 @@
-import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, BookmarkCheck } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { SaveJobButton } from "../../applications/save-job-button";
 import { getCrm } from "@/server/crm";
 import { Card, MetaLabel, PillLink, StatusPill } from "@/ui";
 
@@ -34,11 +35,20 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
               closed ? `Last listed ${formatDate(job.lastSeenAt)}` : `Last seen ${formatDate(job.lastSeenAt)}`,
             ]}
           />
-          {!closed && job.url && (
-            <PillLink href={job.url}>
-              View posting <ArrowUpRight size={14} strokeWidth={1.5} />
-            </PillLink>
-          )}
+          <div className="row">
+            {!closed && job.url && (
+              <PillLink href={job.url}>
+                View posting <ArrowUpRight size={14} strokeWidth={1.5} />
+              </PillLink>
+            )}
+            {job.application ? (
+              <PillLink href={`/applications/${job.application.id}`}>
+                <BookmarkCheck size={14} strokeWidth={1.5} /> Saved · {job.application.status}
+              </PillLink>
+            ) : (
+              !closed && <SaveJobButton jobId={job.id} />
+            )}
+          </div>
         </div>
       </header>
 

@@ -2,7 +2,7 @@ import { Bookmark } from "lucide-react";
 import { PillButton } from "@/ui";
 import { saveJob } from "./actions";
 
-/** Feed card action: saves the Job as an Application in Saved, staying on this Feed page. */
+/** Feed card and job page action: saves the Job as an Application in Saved, staying on the current page. */
 export function SaveJobButton({ jobId }: { jobId: number }) {
   return (
     <form action={saveJob}>
