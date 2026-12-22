@@ -456,4 +456,30 @@ describe("Feed paging", () => {
     expect(after.jobs.map((j) => j.id)).toEqual([...rest, last].map((j) => j.id));
     expect((await crm.openFeed({ page: "3" })).paging).toEqual(after.paging);
   });
+
+  it("puts Jobs with no posted date after dated ones of the same fit", async () => {
+    const { crm, http } = createTestCrm();
+    await crm.seedCompanies([{ name: "Acme", platform: "greenhouse", slug: "acme" }]);
+    const posting = (id: number, posted: string | null) => ({
+      id,
+      title: "Backend Engineer",
+      absolute_url: `https://boards.greenhouse.io/acme/jobs/${id}`,
+      location: { name: "Austin, TX" },
+      content: "",
+      first_published: posted,
+    });
+    http.respond(ACME_BOARD, {
+      status: 200,
+      body: JSON.stringify({ jobs: [posting(1, null), posting(2, "2026-12-01T09:00:00Z"), posting(3, "2026-12-10T09:00:00Z")] }),
+    });
+    await crm.sync();
+
+    const feed = await crm.openFeed();
+
+    expect(feed.jobs.map((j) => j.postedAt?.toISOString() ?? null)).toEqual([
+      "2026-12-10T09:00:00.000Z",
+      "2026-12-01T09:00:00.000Z",
+      null,
+    ]);
+  });
 });

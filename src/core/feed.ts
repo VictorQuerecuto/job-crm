@@ -99,8 +99,12 @@ const feedColumns = {
 /** All the location filters need: they run in memory over these, never over full rows. */
 const locationColumns = { id: jobs.id, location: jobs.location, remote: jobs.remote };
 
-/** Feed order: best fit first, then newest. The jobs_feed_order index serves it. */
-const feedOrder = [desc(jobs.fitScore), desc(jobs.postedAt), desc(jobs.id)];
+/**
+ * Feed order: best fit first, then newest; unscored and undated Jobs last. NULLS LAST is spelled out
+ * because Postgres sorts nulls first on DESC (SQLite's default already matches, so its index still
+ * serves the order). The id makes the order total, so pages never overlap or skip a Job.
+ */
+const feedOrder = [sql`${jobs.fitScore} desc nulls last`, sql`${jobs.postedAt} desc nulls last`, desc(jobs.id)];
 
 /** Full rows are loaded by id in batches this size, well under any database's bound-parameter limit. */
 const ID_BATCH = 500;
