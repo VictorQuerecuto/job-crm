@@ -1,17 +1,18 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { isApplicationStatus } from "@/core/status";
 import { getCrm } from "@/server/crm";
 import { revalidateApplication } from "./revalidate";
 
-/** Feed card "Save": creates (or finds) the Application and opens it. */
+/**
+ * Feed card "Save": creates (or finds) the Application in Saved. No redirect, so like Dismiss
+ * the user stays on the Feed page they were on (its URL keeps the page) and the Job drops off it.
+ */
 export async function saveJob(form: FormData): Promise<void> {
-  const application = await getCrm().saveJob(Number(form.get("jobId")));
+  await getCrm().saveJob(Number(form.get("jobId")));
   revalidatePath("/applications");
   revalidatePath("/");
-  redirect(`/applications/${application.id}`);
 }
 
 /** Status select on the board and the Application page. The status machine rejects invalid moves. */
