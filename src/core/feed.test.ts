@@ -378,6 +378,38 @@ describe("Feed paging", () => {
     ]);
   });
 
+  it("steps through every Job matching a location filter exactly once, in Feed order", async () => {
+    const { crm } = await crmWithJobs([
+      ...manyPostings(30, "Austin Engineer"),
+      ...manyPostings(120).map((p) => ({ ...p, location: "Orlando, FL" })),
+    ]);
+    const everyOrlandoJob = (await crm.listFeed({ locations: ["orlando"] })).map((j) => j.id);
+
+    const pages = await Promise.all(["1", "2", "3"].map((page) => crm.openFeed({ loc: "orlando", page })));
+    const shown = pages.flatMap((p) => p.jobs.map((j) => j.id));
+
+    expect(everyOrlandoJob).toHaveLength(120);
+    expect(shown).toEqual(everyOrlandoJob);
+    expect(new Set(shown).size).toBe(120);
+    expect(pages.map((p) => [p.paging.from, p.paging.to])).toEqual([
+      [1, 50],
+      [51, 100],
+      [101, 120],
+    ]);
+  });
+
+  it("with nothing matching, shows no Jobs on page 1 of 1, whatever page was asked for", async () => {
+    const { crm } = await crmWithJobs(manyPostings(10));
+    const empty = { page: 1, pageCount: 1, total: 0, from: 0, to: 0 };
+
+    for (const query of [{ q: "designer" }, { q: "designer", page: "3" }, { loc: "orlando", page: "2" }]) {
+      const feed = await crm.openFeed(query);
+      expect(feed.jobs).toEqual([]);
+      expect(feed.paging).toEqual(empty);
+      expect(feed.newCount).toBe(0);
+    }
+  });
+
   it("counts new Jobs across every page, and only opening page 1 counts as a visit", async () => {
     const { crm, clock } = await crmWithJobs(manyPostings(120));
     clock.set("2026-12-22T09:00:00Z");
