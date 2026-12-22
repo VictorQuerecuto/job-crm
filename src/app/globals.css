@@ -370,6 +370,15 @@ a {
   color: var(--text);
 }
 
+/* Header actions on a job page; a closed, unsaved Job has none. */
+.job-detail__actions {
+  margin-top: var(--space-2);
+}
+
+.job-detail__actions:empty {
+  display: none;
+}
+
 .job-detail__notice {
   margin: 0 0 var(--space-5);
   padding: var(--space-3) var(--space-4);
