@@ -5,6 +5,7 @@ import { afterEach } from "vitest";
 import { createCrm, type CrmDeps } from "@/core/crm";
 import { SqliteSnapshot } from "@/adapters/sqlite-snapshot";
 import { openDatabase } from "@/server/database";
+import { DatabaseReads } from "./db-reads";
 import {
   FakeTailoringProvider,
   FixedClock,
@@ -26,6 +27,7 @@ afterEach(() => {
 export function createTestCrm(options: Pick<CrmDeps, "inactiveAfterFailures"> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "job-crm-test-"));
   const database = openDatabase(join(dir, "test.db"));
+  const dbReads = new DatabaseReads(database.sqlite);
   const ports = {
     http: new ReplayHttpClient(),
     clock: new FixedClock(),
@@ -39,5 +41,5 @@ export function createTestCrm(options: Pick<CrmDeps, "inactiveAfterFailures"> = 
     database.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  return { crm, ...ports };
+  return { crm, dbReads, ...ports };
 }
