@@ -29,47 +29,34 @@ export interface FeedFilters {
   firstSeenSince?: Date;
 }
 
-interface FilterableJob {
-  title: string;
+/** The only fields the location filters look at: they run in memory, so Feed reads stay narrow. */
+export interface LocatedJob {
   location: string;
   remote: boolean;
-  postedAt: Date | null;
-  firstSeenAt: Date;
-  fitScore?: number | null;
 }
 
-const isRemote = (job: FilterableJob) => job.remote || /\bremote\b/i.test(job.location);
+const isRemote = (job: LocatedJob) => job.remote || /\bremote\b/i.test(job.location);
 
 /**
  * Manually added Jobs skip the loose filter, so Remote-US checks the location
  * is in the US rather than trusting the remote flag alone.
  */
-const LOCATION_MATCHERS: Record<FeedLocation, (job: FilterableJob, extraUsLocations: string[]) => boolean> = {
+const LOCATION_MATCHERS: Record<FeedLocation, (job: LocatedJob, extraUsLocations: string[]) => boolean> = {
   "remote-us": (job, extra) => isRemote(job) && isUsLocation(job.location, extra),
   orlando: (job) => /\borlando\b/i.test(job.location),
   florida: (job) => isFloridaLocation(job.location),
 };
 
-const DAY_MS = 86_400_000;
-
-/** `extraUsLocations`: the loose-filter Setting's extra location terms, which also count as US here. */
-export function matchesFeedFilters(job: FilterableJob, filters: FeedFilters, now: Date, extraUsLocations: string[] = []): boolean {
-  const title = job.title.toLowerCase();
-  const include = clean(filters.include);
-  if (include.length > 0 && !include.some((k) => title.includes(k))) return false;
-  if (clean(filters.exclude).some((k) => title.includes(k))) return false;
-  const locations = filters.locations ?? [];
-  if (locations.length > 0 && !locations.some((l) => LOCATION_MATCHERS[l]?.(job, extraUsLocations))) return false;
-  if (filters.postedWithinDays != null && filters.postedWithinDays > 0) {
-    const posted = (job.postedAt ?? job.firstSeenAt).getTime();
-    if (posted < now.getTime() - filters.postedWithinDays * DAY_MS) return false;
-  }
-  if (filters.minFit != null && (job.fitScore == null || job.fitScore < filters.minFit)) return false;
-  if (filters.firstSeenSince && job.firstSeenAt.getTime() < filters.firstSeenSince.getTime()) return false;
-  return true;
+/**
+ * True when the Job is in any of `locations` (or `locations` is empty).
+ * `extraUsLocations`: the loose-filter Setting's extra location terms, which also count as US here.
+ */
+export function matchesFeedLocations(job: LocatedJob, locations: FeedLocation[] = [], extraUsLocations: string[] = []): boolean {
+  return locations.length === 0 || locations.some((l) => LOCATION_MATCHERS[l]?.(job, extraUsLocations));
 }
 
-function clean(keywords: string[] | undefined): string[] {
+/** Title keywords trimmed, lower-cased and without blanks: what the include/exclude filters match on. */
+export function cleanKeywords(keywords: string[] | undefined): string[] {
   return (keywords ?? []).map((k) => k.trim().toLowerCase()).filter(Boolean);
 }
 

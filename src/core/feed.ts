@@ -1,12 +1,13 @@
-import { and, asc, desc, eq, notInArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, not, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { CoreContext } from "./context";
 import { companies, feedVisits, jobs, savedViews, type Company } from "./db/schema";
 import {
+  cleanKeywords,
   type FeedFilters,
   type FeedQuery,
   feedFiltersFromQuery,
   feedFiltersFromSearchParams,
-  matchesFeedFilters,
+  matchesFeedLocations,
 } from "./feed-filters";
 import type { Fit } from "./fit";
 import type { Settings } from "./settings";
@@ -72,6 +73,20 @@ const feedColumns = {
   fitScore: jobs.fitScore,
 };
 
+/** All the location filters need: they run in memory over these, never over full rows. */
+const locatedColumns = { id: jobs.id, location: jobs.location, remote: jobs.remote };
+
+/** Feed order: best fit first, then newest. The jobs_feed_order index serves it. */
+const feedOrder = [desc(jobs.fitScore), desc(jobs.postedAt), desc(jobs.id)];
+
+/** Full rows are loaded by id in batches this size, well under any database's bound-parameter limit. */
+const ID_BATCH = 500;
+
+const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/** Case-insensitive "title contains", in SQL any database runs (SQLite folds ASCII case only). */
+const titleContains = (keyword: string) => sql`lower(${jobs.title}) like ${`%${escapeLike(keyword)}%`} escape '\\'`;
+
 const viewColumns = { id: savedViews.id, name: savedViews.name, filters: savedViews.filters };
 
 const toSavedView = (row: { id: number; name: string; filters: string }): SavedView => ({
@@ -86,37 +101,96 @@ const first = (value: string | string[] | undefined) => (Array.isArray(value) ? 
 export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; settings: Settings }) {
   const { db, ports, userId } = ctx;
 
-  /** Open, untriaged Jobs from unblocked Companies matching `filters`, best fit first, then newest. */
-  function feedJobs(filters: FeedFilters): FeedJob[] {
-    const rows = db
+  /**
+   * The Feed's base conditions (open, untriaged Jobs from unblocked Companies) plus
+   * every filter except location, all evaluated by the database.
+   */
+  function feedWhere(filters: FeedFilters, now: Date): SQL {
+    const conditions: SQL[] = [
+      eq(jobs.userId, userId),
+      eq(jobs.state, "open"),
+      // Saved Jobs (imported ones included) live on the board, not in the Feed.
+      notInArray(jobs.triage, ["dismissed", "saved"]),
+      eq(companies.blocked, false),
+    ];
+    const include = cleanKeywords(filters.include);
+    if (include.length > 0) conditions.push(or(...include.map(titleContains))!);
+    for (const keyword of cleanKeywords(filters.exclude)) conditions.push(not(titleContains(keyword)));
+    if (filters.postedWithinDays != null && filters.postedWithinDays > 0) {
+      const cutoff = now.getTime() - filters.postedWithinDays * DAY_MS;
+      conditions.push(sql`coalesce(${jobs.postedAt}, ${jobs.firstSeenAt}) >= ${cutoff}`);
+    }
+    if (filters.minFit != null) conditions.push(sql`${jobs.fitScore} >= ${filters.minFit}`);
+    if (filters.firstSeenSince) conditions.push(sql`${jobs.firstSeenAt} >= ${new Date(filters.firstSeenSince).getTime()}`);
+    return and(...conditions)!;
+  }
+
+  /** Ids of the Jobs matching `filters`, in Feed order. Reads only the narrow fields the location filters need. */
+  function locatedJobIds(filters: FeedFilters, now: Date): number[] {
+    const extraUsLocations = loadLooseFilterConfig(settings).extraLocations;
+    return db
+      .select(locatedColumns)
+      .from(jobs)
+      .innerJoin(companies, eq(jobs.companyId, companies.id))
+      .where(feedWhere(filters, now))
+      .orderBy(...feedOrder)
+      .all()
+      .filter((job) => matchesFeedLocations(job, filters.locations, extraUsLocations))
+      .map((job) => job.id);
+  }
+
+  /** Full Feed rows for exactly these Jobs, in the given order. */
+  function feedRowsById(ids: number[]) {
+    const byId = new Map<number, Omit<FeedJob, "isNew" | "postedDaysAgo">>();
+    for (let i = 0; i < ids.length; i += ID_BATCH) {
+      const rows = db
+        .select(feedColumns)
+        .from(jobs)
+        .innerJoin(companies, eq(jobs.companyId, companies.id))
+        .where(and(eq(jobs.userId, userId), inArray(jobs.id, ids.slice(i, i + ID_BATCH))))
+        .all();
+      for (const row of rows) byId.set(row.id, row);
+    }
+    return ids.flatMap((id) => byId.get(id) ?? []);
+  }
+
+  /** Full rows of the Jobs matching `filters`, in Feed order; only matching Jobs are read in full. */
+  function feedRows(filters: FeedFilters, now: Date) {
+    if (filters.locations?.length) return feedRowsById(locatedJobIds(filters, now));
+    return db
       .select(feedColumns)
       .from(jobs)
       .innerJoin(companies, eq(jobs.companyId, companies.id))
-      .where(
-        and(
-          eq(jobs.userId, userId),
-          eq(jobs.state, "open"),
-          // Saved Jobs (imported ones included) live on the board, not in the Feed.
-          notInArray(jobs.triage, ["dismissed", "saved"]),
-          eq(companies.blocked, false),
-        ),
-      )
-      .orderBy(desc(jobs.fitScore), desc(jobs.postedAt), desc(jobs.id))
+      .where(feedWhere(filters, now))
+      .orderBy(...feedOrder)
       .all();
+  }
+
+  /** Open, untriaged Jobs from unblocked Companies matching `filters`, best fit first, then newest. */
+  function feedJobs(filters: FeedFilters): FeedJob[] {
     const now = ports.clock.now();
-    const extraUsLocations = loadLooseFilterConfig(settings).extraLocations;
     const lastVisit = db
       .select({ at: feedVisits.lastVisitAt })
       .from(feedVisits)
       .where(eq(feedVisits.userId, userId))
       .get()?.at;
-    return rows
-      .filter((job) => matchesFeedFilters(job, filters, now, extraUsLocations))
-      .map((job) => ({
-        ...job,
-        isNew: !lastVisit || job.firstSeenAt > lastVisit,
-        postedDaysAgo: job.postedAt ? Math.max(0, Math.floor((now.getTime() - job.postedAt.getTime()) / DAY_MS)) : null,
-      }));
+    return feedRows(filters, now).map((job) => ({
+      ...job,
+      isNew: !lastVisit || job.firstSeenAt > lastVisit,
+      postedDaysAgo: job.postedAt ? Math.max(0, Math.floor((now.getTime() - job.postedAt.getTime()) / DAY_MS)) : null,
+    }));
+  }
+
+  /** How many Jobs the Feed shows for `filters`, without loading them. */
+  function countFeedJobs(filters: FeedFilters): number {
+    const now = ports.clock.now();
+    if (filters.locations?.length) return locatedJobIds(filters, now).length;
+    return db
+      .select({ n: count() })
+      .from(jobs)
+      .innerJoin(companies, eq(jobs.companyId, companies.id))
+      .where(feedWhere(filters, now))
+      .get()!.n;
   }
 
   function listViews(): SavedView[] {
@@ -147,7 +221,7 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
   }
 
   return {
-    feedJobs,
+    countFeedJobs,
 
     operations: {
       /** Open Jobs for the Feed matching `filters`, best fit first, then newest. */
