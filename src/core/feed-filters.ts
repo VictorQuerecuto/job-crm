@@ -84,14 +84,19 @@ export function feedFiltersFromQuery(query: FeedQuery): FeedFilters {
   return filters;
 }
 
-/** The same, from URLSearchParams (a link, a form's hidden query string). */
-export function feedFiltersFromSearchParams(params: URLSearchParams): FeedFilters {
+/** URLSearchParams (a link, a form's hidden query string) as a FeedQuery: repeated keys become arrays. */
+export function feedQueryFromSearchParams(params: URLSearchParams): FeedQuery {
   const query: FeedQuery = {};
   for (const key of new Set(params.keys())) {
     const values = params.getAll(key);
     query[key] = values.length === 1 ? values[0] : values;
   }
-  return feedFiltersFromQuery(query);
+  return query;
+}
+
+/** Feed filters from URLSearchParams. */
+export function feedFiltersFromSearchParams(params: URLSearchParams): FeedFilters {
+  return feedFiltersFromQuery(feedQueryFromSearchParams(params));
 }
 
 export function feedFiltersToQuery(filters: FeedFilters): string {

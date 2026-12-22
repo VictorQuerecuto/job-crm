@@ -7,7 +7,7 @@ import {
   type FeedFilters,
   type FeedQuery,
   feedFiltersFromQuery,
-  feedFiltersFromSearchParams,
+  feedQueryFromSearchParams,
   matchesFeedLocations,
 } from "./feed-filters";
 import type { Fit } from "./fit";
@@ -307,14 +307,13 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
        * matching Jobs (50 a page) with "new" judged against the previous visit, counts
        * new Jobs across every page, then records this visit if page 1 was asked for.
        */
-      async openFeed(query: FeedQuery | URLSearchParams = {}): Promise<FeedPage> {
-        const param = (name: string) => (query instanceof URLSearchParams ? query.get(name) : first(query[name])) ?? undefined;
-        const viewId = Number(param("view"));
-        const pageParam = Number.parseInt(param("page") ?? "", 10);
+      async openFeed(urlQuery: FeedQuery | URLSearchParams = {}): Promise<FeedPage> {
+        const query = urlQuery instanceof URLSearchParams ? feedQueryFromSearchParams(urlQuery) : urlQuery;
+        const viewId = Number(first(query.view));
+        const pageParam = Number.parseInt(first(query.page) ?? "", 10);
         const requestedPage = Number.isFinite(pageParam) ? pageParam : 1;
         const view = Number.isInteger(viewId) && viewId > 0 ? getView(viewId) : null;
-        const filters =
-          view?.filters ?? (query instanceof URLSearchParams ? feedFiltersFromSearchParams(query) : feedFiltersFromQuery(query));
+        const filters = view?.filters ?? feedFiltersFromQuery(query);
         await fit.refreshFitScores();
         const now = ports.clock.now();
         const lastVisit = lastFeedVisit();
