@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, isNull, not, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNull, not, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { SelectedFields } from "drizzle-orm/sqlite-core";
 import type { CoreContext } from "./context";
 import { companies, feedVisits, jobs, savedViews, type Company } from "./db/schema";
@@ -47,7 +47,7 @@ export interface FeedPage {
   view: SavedView | null;
   views: SavedView[];
   jobs: FeedJob[];
-  /** How many of `jobs` are new since the previous visit. */
+  /** How many Jobs matching `filters`, on any page, are new since the previous visit. */
   newCount: number;
   /** Which slice of the matching Jobs `jobs` is. */
   paging: FeedPaging;
@@ -78,6 +78,8 @@ const DAY_MS = 86_400_000;
 interface FeedRequest {
   filters: FeedFilters;
   now: Date;
+  /** Narrows to Jobs first seen strictly after this instant ("new since last visit"). */
+  firstSeenAfter?: Date;
 }
 
 const feedColumns = {
@@ -134,7 +136,7 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
    * The Feed's base conditions (open, untriaged Jobs from unblocked Companies) plus
    * every filter except location, all evaluated by the database.
    */
-  function feedWhere({ filters, now }: FeedRequest): SQL {
+  function feedWhere({ filters, now, firstSeenAfter }: FeedRequest): SQL {
     const conditions: SQL[] = [
       eq(jobs.userId, userId),
       eq(jobs.state, "open"),
@@ -152,6 +154,7 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
     }
     if (filters.minFit != null) conditions.push(gte(jobs.fitScore, filters.minFit));
     if (filters.firstSeenSince) conditions.push(gte(jobs.firstSeenAt, filters.firstSeenSince));
+    if (firstSeenAfter) conditions.push(gt(jobs.firstSeenAt, firstSeenAfter));
     return and(...conditions)!;
   }
 
@@ -203,7 +206,7 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
    */
   function feedRowsPage(request: FeedRequest, requestedPage: number) {
     const ids = filtersByLocation(request) ? matchingJobIds(request) : null;
-    const total = ids ? ids.length : fromJobs({ n: count() }).where(feedWhere(request)).get()!.n;
+    const total = ids ? ids.length : countMatching(request);
     const pageCount = Math.max(1, Math.ceil(total / FEED_PAGE_SIZE));
     const page = Math.min(Math.max(1, requestedPage), pageCount);
     const offset = (page - 1) * FEED_PAGE_SIZE;
@@ -237,12 +240,14 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
     return toFeedJobs(feedRows({ filters, now }), now, lastFeedVisit());
   }
 
-  /** How many Jobs the Feed shows for `filters`, without loading them. */
-  function countFeedJobs(filters: FeedFilters): number {
-    const request = { filters, now: ports.clock.now() };
+  /** How many Jobs match the request, without loading full rows. */
+  function countMatching(request: FeedRequest): number {
     if (filtersByLocation(request)) return matchingJobIds(request).length;
     return fromJobs({ n: count() }).where(feedWhere(request)).get()!.n;
   }
+
+  /** How many Jobs the Feed shows for `filters`, without loading them. */
+  const countFeedJobs = (filters: FeedFilters): number => countMatching({ filters, now: ports.clock.now() });
 
   function listViews(): SavedView[] {
     return db
@@ -282,8 +287,9 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
 
       /**
        * Opening the Feed page: picks the filters (the `view` SavedView's, else those
-       * in the URL query), rescores if the profile changed, lists matching Jobs with
-       * "new" judged against the previous visit, then records this visit.
+       * in the URL query), rescores if the profile changed, lists the URL's `page` of
+       * matching Jobs (50 a page) with "new" judged against the previous visit, counts
+       * new Jobs across every page, then records this visit if it is page 1.
        */
       async openFeed(query: FeedQuery | URLSearchParams = {}): Promise<FeedPage> {
         const param = (name: string) => (query instanceof URLSearchParams ? query.get(name) : first(query[name])) ?? undefined;
@@ -297,8 +303,11 @@ export function createFeed(ctx: CoreContext, { fit, settings }: { fit: Fit; sett
         const lastVisit = lastFeedVisit();
         const { rows, paging } = feedRowsPage({ filters, now }, Number.isFinite(requestedPage) ? requestedPage : 1);
         const jobs = toFeedJobs(rows, now, lastVisit);
-        recordFeedVisit();
-        return { filters, view, views: listViews(), jobs, newCount: jobs.filter((j) => j.isNew).length, paging };
+        // New across every page, not just this one: never visited means all are new.
+        const newCount = lastVisit ? countMatching({ filters, now, firstSeenAfter: lastVisit }) : paging.total;
+        // Only page 1 counts as a visit, so paging on doesn't clear "new" on Jobs not yet seen.
+        if (paging.page === 1) recordFeedVisit();
+        return { filters, view, views: listViews(), jobs, newCount, paging };
       },
 
       /** Records a Feed visit now; Jobs first seen up to now stop being marked new. */

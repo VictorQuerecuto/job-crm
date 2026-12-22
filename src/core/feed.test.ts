@@ -377,4 +377,39 @@ describe("Feed paging", () => {
       { page: 3, pageCount: 3, total: 120, from: 101, to: 120 },
     ]);
   });
+
+  it("counts new Jobs across every page, and only opening page 1 counts as a visit", async () => {
+    const { crm, clock } = await crmWithJobs(manyPostings(120));
+    clock.set("2026-12-22T09:00:00Z");
+
+    const second = await crm.openFeed({ page: "2" });
+    expect(second.newCount).toBe(120);
+    expect(second.jobs.every((j) => j.isNew)).toBe(true);
+    expect((await crm.openFeed({ page: "3" })).newCount).toBe(120);
+
+    expect((await crm.openFeed({ page: "1" })).newCount).toBe(120);
+    const afterVisit = await crm.openFeed({ page: "2" });
+    expect(afterVisit.newCount).toBe(0);
+    expect(afterVisit.jobs.some((j) => j.isNew)).toBe(false);
+  });
+
+  it("counts only new Jobs matching the filters, location filters included", async () => {
+    const { crm, http, clock } = createTestCrm();
+    await crm.seedCompanies([{ name: "Acme", platform: "greenhouse", slug: "acme" }]);
+    const orlando = (n: number, from: number) =>
+      Array.from({ length: n }, (_, i) => ({ title: `Backend Engineer ${from + i}`, location: "Orlando, FL" }));
+    clock.set("2026-12-20T08:00:00Z");
+    http.respond(ACME_BOARD, { status: 200, body: greenhouseBoard(orlando(60, 0)) });
+    await crm.sync();
+    await crm.openFeed();
+
+    clock.set("2026-12-21T08:00:00Z");
+    http.respond(ACME_BOARD, {
+      status: 200,
+      body: greenhouseBoard([...orlando(60, 0), ...orlando(55, 60), { title: "Backend Engineer X", location: "Austin, TX" }]),
+    });
+    await crm.sync();
+
+    expect((await crm.openFeed({ loc: "orlando", page: "3" })).newCount).toBe(55);
+  });
 });
