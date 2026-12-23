@@ -471,6 +471,13 @@ a {
   margin: 0;
 }
 
+.form__saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--success);
+}
+
 /* Applications: board and detail */
 
 .page--wide {

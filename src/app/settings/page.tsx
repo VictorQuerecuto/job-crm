@@ -1,8 +1,10 @@
 import { getCrm } from "@/server/crm";
-import { Card, MetaLabel, PillButton, PillLink } from "@/ui";
+import { ArrowLeft } from "lucide-react";
+import { Card, MetaLabel, PillLink } from "@/ui";
 import { saveStaffingAgencyBlocklistAction } from "../triage-actions";
 import { saveNotificationSettingsAction } from "../schedule-actions";
 import { saveFitSettings, saveLooseFilterConfig } from "./actions";
+import { SettingsForm } from "./settings-form";
 
 export const dynamic = "force-dynamic";
 
@@ -15,13 +17,18 @@ export default async function SettingsPage() {
   return (
     <main className="page">
       <header className="page-header">
-        <MetaLabel items={["Settings"]} />
+        <div className="row spread">
+          <MetaLabel items={["Settings"]} />
+          <PillLink href="/">
+            <ArrowLeft size={14} strokeWidth={1.5} /> Back to Feed
+          </PillLink>
+        </div>
         <h1 className="page-title">Settings</h1>
       </header>
 
       <div className="stack">
         <Card as="section">
-          <form action={saveFitSettings} className="stack">
+          <SettingsForm action={saveFitSettings} submitLabel="Save and rescore">
             <div>
               <h2>Fit score</h2>
               <p className="page-subtitle">
@@ -33,13 +40,10 @@ export default async function SettingsPage() {
               <span className="field__label">Extra keywords · one per line</span>
               <textarea name="keywords" rows={8} defaultValue={fit.keywords.join("\n")} placeholder={"REST\nJenkins\nFintech"} />
             </label>
-            <div className="row">
-              <PillButton type="submit">Save and rescore</PillButton>
-            </div>
-          </form>
+          </SettingsForm>
         </Card>
         <Card as="section">
-          <form action={saveNotificationSettingsAction} className="stack">
+          <SettingsForm action={saveNotificationSettingsAction} submitLabel="Save threshold">
             <div>
               <h2>Notifications</h2>
               <p className="page-subtitle">
@@ -51,13 +55,10 @@ export default async function SettingsPage() {
               <span className="field__label">Fit threshold · 0–100</span>
               <input name="fitThreshold" type="number" min={0} max={100} step={1} required defaultValue={notifications.fitThreshold} />
             </label>
-            <div className="row">
-              <PillButton type="submit">Save threshold</PillButton>
-            </div>
-          </form>
+          </SettingsForm>
         </Card>
         <Card as="section">
-          <form action={saveLooseFilterConfig} className="stack">
+          <SettingsForm action={saveLooseFilterConfig} submitLabel="Save loose filter">
             <div>
               <h2>Loose filter</h2>
               <p className="page-subtitle">
@@ -78,13 +79,10 @@ export default async function SettingsPage() {
               <span className="field__label">Extra US locations · one per line</span>
               <textarea name="extraLocations" rows={3} defaultValue={looseFilter.extraLocations.join("\n")} placeholder="San Juan" />
             </label>
-            <div className="row">
-              <PillButton type="submit">Save loose filter</PillButton>
-            </div>
-          </form>
+          </SettingsForm>
         </Card>
         <Card as="section">
-          <form action={saveStaffingAgencyBlocklistAction} className="stack">
+          <SettingsForm action={saveStaffingAgencyBlocklistAction} submitLabel="Save blocklist">
             <div>
               <h2>Staffing-agency blocklist</h2>
               <p className="page-subtitle">
@@ -99,11 +97,7 @@ export default async function SettingsPage() {
               defaultValue={agencies.join("\n")}
               aria-label="Staffing-agency blocklist"
             />
-            <div className="row">
-              <PillButton type="submit">Save blocklist</PillButton>
-              <PillLink href="/">Back to Feed</PillLink>
-            </div>
-          </form>
+          </SettingsForm>
         </Card>
       </div>
     </main>
