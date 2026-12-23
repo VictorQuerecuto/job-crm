@@ -9,3 +9,4 @@ next-env.d.ts
 /.claude/worktrees/
 /data/logs/
 /data/tailoring/
+.claude/settings.local.json
